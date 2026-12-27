@@ -1,5 +1,6 @@
 import { EventEmitter } from "./emitter.js";
 import { getErrorInfo } from "./errors.js";
+import { ERRORS, HTML, TRANS, turnedOff, WARNINGS } from "./flags.js";
 import {
   cached,
   formatCurrency,
@@ -51,7 +52,12 @@ interface FoundMessage {
   message: string;
   lang: string;
   key: string;
+  /** The message with resolved links, split into text and names of variables in turn. */
+  parts?: string[];
 }
+
+/** Base messages that a language lacks, put into its file by the Vite plugin. */
+const FALLBACK = "@fallback";
 
 /** What selects a variant of a message. */
 export interface MessageSelector {
@@ -68,6 +74,7 @@ function hasOwn(value: any, key: string): boolean {
 }
 
 function getPath(bundle: any, key: string): unknown {
+  if (!key.includes(".")) return hasOwn(bundle, key) ? bundle[key] : undefined;
   let current = bundle;
   for (const part of key.split(".")) {
     if (!hasOwn(current, part)) return undefined;
@@ -97,6 +104,8 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   private namespaceLoader_?: Options["namespaceLoader"];
   private namespaces_: Set<string>;
   private chains_ = new Map<string, string[]>();
+  /** Messages of the current language that were already found. */
+  private found_ = new Map<string, FoundMessage>();
   private pluralRules_ = new Map<string, Intl.PluralRules>();
   private requests_ = new Map<string, Promise<LocaleBundle>>();
   /** The latest language request; an older one must not override it. */
@@ -181,6 +190,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
   async init(lang?: string) {
     if (lang) this.currentLang_ = lang;
+    this.found_.clear();
     await this.request_(this.currentLang_, false);
   }
 
@@ -194,9 +204,10 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     if (!this.pending_ && lang === this.currentLang_) return;
 
     if (this.supportedLangs_.length && !this.supportedLangs_.includes(lang)) {
-      this.warn_(
-        `Language "${lang}" is not in supportedLangs: [${this.supportedLangs_.join(", ")}]`
-      );
+      if (WARNINGS)
+        this.warn_(
+          `Language "${lang}" is not in supportedLangs: [${this.supportedLangs_.join(", ")}]`
+        );
       return;
     }
 
@@ -229,16 +240,19 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   /** Replaces the messages of a language, or of one namespace, without loading them. */
   setMessages(lang: string, messages: LocaleBundle, namespace?: string) {
     const bundle = this.bundles_[lang] ?? {};
-    if (namespace) {
-      this.bundles_[lang] = { ...bundle, [namespace]: messages };
-    } else {
-      const loaded = [...this.namespaces_].filter((name) => hasOwn(bundle, name));
-      this.bundles_[lang] = {
-        ...messages,
-        ...Object.fromEntries(loaded.map((name) => [name, bundle[name]])),
-      };
-    }
+    const kept = [...this.namespaces_, FALLBACK].filter((name) => hasOwn(bundle, name));
+    this.store_(
+      lang,
+      namespace
+        ? { ...bundle, [namespace]: messages }
+        : { ...messages, ...Object.fromEntries(kept.map((name) => [name, bundle[name]])) }
+    );
     this.emit("messagesChanged");
+  }
+
+  private store_(lang: string, bundle: LocaleBundle) {
+    this.bundles_[lang] = bundle;
+    this.found_.clear();
   }
 
   private request_(lang: string, refresh: boolean): Promise<void> {
@@ -262,6 +276,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   private activate_(lang: string) {
     this.pending_ = undefined;
     this.currentLang_ = lang;
+    this.found_.clear();
     persistLang(lang);
     this.emit("languageChanged", lang);
   }
@@ -297,9 +312,16 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
         )
       );
       bundle = { ...bundle };
-      for (const [index, name] of missing.entries()) bundle[name] = parts[index] ?? {};
+      for (const [index, name] of missing.entries()) {
+        const { [FALLBACK]: extra, ...messages }: any = parts[index] ?? {};
+        bundle[name] = messages;
+        if (extra) {
+          const { messages: others } = (bundle as any)[FALLBACK] ?? {};
+          bundle[FALLBACK] = { ...extra, messages: { ...others, [name]: extra.messages } };
+        }
+      }
     }
-    this.bundles_[lang] = bundle;
+    this.store_(lang, bundle);
   }
 
   private async runLoader_(lang: string) {
@@ -345,27 +367,25 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
   t<Key extends TranslationKey>(key: Key, ...args: TranslateArgs<Key>): string {
     const [vars, options] = args as [Record<string, any>?, TranslateOptions?];
-    return this.translate_(key, { context: options?.context }, vars, options);
+    return this.translate_(key, vars, options);
   }
 
   /** Selects the form for a quantity: "1 item", "5 items". */
   plural<Key extends PluralKey>(key: Key, count: number, ...args: PluralArgs<Key>): string {
     const [vars, options] = args as [Record<string, any>?, TranslateOptions?];
-    const selector = { count, context: options?.context };
-    return this.translate_(key, selector, { ...vars, count }, options);
+    return this.translate_(key, { ...vars, count }, options, count);
   }
 
   /** Selects the form for a position: "1st", "2nd", "3rd". */
   ordinal<Key extends OrdinalKey>(key: Key, count: number, ...args: OrdinalArgs<Key>): string {
     const [vars, options] = args as [Record<string, any>?, TranslateOptions?];
-    const selector = { count, ordinal: true, context: options?.context };
-    return this.translate_(key, selector, { ...vars, count }, options);
+    return this.translate_(key, { ...vars, count }, options, count, true);
   }
 
   /** Checks whether `t()` has a message for the key, in `lang` or in the current language with its fallbacks. */
   exists(key: string, lang?: string): boolean {
-    const langs = lang ? [lang] : this.chain_(this.currentLang_);
-    return langs.some((item) => this.isUsable_(getPath(this.bundles_[item], key)));
+    const sources = lang ? [{ bundle: this.bundles_[lang] }] : this.sources_();
+    return sources.some(({ bundle }) => this.isUsable_(getPath(bundle, key)));
   }
 
   /**
@@ -378,7 +398,8 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     count?: number,
     options?: Omit<MessageSelector, "count">
   ): RichNode[] {
-    const found = this.lookup_(key, { ...options, count });
+    if (!TRANS) return turnedOff("trans");
+    const found = this.lookup_(key, options?.context, count, options?.ordinal);
     if (!found) return [key];
     const values = count === undefined ? vars : { ...vars, count };
     return parseRich(
@@ -391,6 +412,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
    * message shows a general one, never the text from the server.
    */
   tError(error: unknown, vars?: Record<string, any>): string {
+    if (!ERRORS) return turnedOff("tError");
     const { prefix = "errors", fallback = "unknown", getCode } = this.errors_;
     const info = getErrorInfo(error);
     const custom = getCode?.(error);
@@ -398,7 +420,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     const found = codes.find((code) => this.exists(`${prefix}.${code}`));
     // The general message hides the problem from users, but not from `onMissing`
     if (!found && codes.length) this.reportMissing_(`${prefix}.${codes[0]}`);
-    return this.translate_(`${prefix}.${found ?? fallback}`, {}, { ...info.details, ...vars });
+    return this.translate_(`${prefix}.${found ?? fallback}`, { ...info.details, ...vars });
   }
 
   /** Formats a number for the current language, with options or a name from `formats.number`. */
@@ -452,53 +474,91 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
       ...(kind === "date" && DATE_FORMATS),
       ...this.formats_[kind],
     };
-    if (!named[format]) this.warn_(`Unknown ${kind} format "${format}"`);
+    if (WARNINGS && !named[format]) this.warn_(`Unknown ${kind} format "${format}"`);
     return named[format];
   }
 
   private translate_(
     key: string,
-    selector: MessageSelector,
     vars?: Record<string, any>,
-    options?: TranslateOptions
+    options?: TranslateOptions,
+    count?: number,
+    ordinal?: boolean
   ): string {
-    const found = this.lookup_(key, selector);
+    const found = this.lookup_(key, options?.context, count, ordinal);
     return found ? this.render_(found, vars, options) : key;
   }
 
   private warn_(msg: string) {
-    if (this.warnOnMissing_) console.warn("[swift-i18n] " + msg);
+    if (WARNINGS && this.warnOnMissing_) console.warn("[swift-i18n] " + msg);
   }
 
   private isUsable_(value: unknown): value is string {
     return typeof value === "string" && (value !== "" || this.returnEmptyString_);
   }
 
-  /** Finds the best variant in the current language, then in its fallbacks. */
-  private lookup_(key: string, selector: MessageSelector = {}): FoundMessage | undefined {
-    const current = this.currentLang_;
-    for (const lang of this.chain_(current)) {
+  /** Where to look for messages: the current language, then its fallbacks. */
+  private sources_(): { lang: string; bundle?: LocaleBundle }[] {
+    return this.chain_(this.currentLang_).flatMap((lang) => {
       const bundle = this.bundles_[lang];
-      for (const candidate of this.variants_(lang, key, selector)) {
+      const extra = bundle?.[FALLBACK] as { lang: string; messages: LocaleBundle } | undefined;
+      const source = { lang, bundle };
+      return extra ? [source, { lang: extra.lang, bundle: extra.messages }] : [source];
+    });
+  }
+
+  /** Finds the best variant in the current language, then in its fallbacks. */
+  private lookup_(
+    key: string,
+    context?: string,
+    count?: number,
+    ordinal?: boolean
+  ): FoundMessage | undefined {
+    let id = context ? `${key}@${context}` : key;
+    if (count !== undefined) id += `/${count}/${ordinal}`;
+    const known = this.found_.get(id);
+    if (known) return known;
+
+    const current = this.currentLang_;
+    if (id === key) {
+      // The usual case without everything that is below
+      const message = getPath(this.bundles_[current], key);
+      if (this.isUsable_(message)) return this.remember_(id, { message, lang: current, key });
+    }
+    for (const { lang, bundle } of this.sources_()) {
+      for (const candidate of this.variants_(lang, key, context, count, ordinal)) {
         const message = getPath(bundle, candidate);
         if (!this.isUsable_(message)) continue;
-        if (lang !== current) {
+        const found = { message, lang, key: candidate };
+        if (lang === current) return this.remember_(id, found);
+        // Not remembered, because the warnings must be repeated
+        if (WARNINGS)
           this.warn_(`Fall back to translate the keypath '${candidate}' with '${lang}' locale.`);
-          this.reportMissing_(key, lang);
-        }
-        return { message, lang, key: candidate };
+        this.reportMissing_(key, lang);
+        return found;
       }
-      if (selector.count === undefined) this.warnAboutMissing_(key, lang);
+      if (count === undefined) this.warnAboutMissing_(key, lang, bundle);
     }
-    if (selector.count !== undefined) {
+    if (WARNINGS && count !== undefined)
       this.warn_(`Missing plural key "${key}" in lang "${current}"`);
-    }
     this.reportMissing_(key);
     return undefined;
   }
 
+  private remember_(id: string, found: FoundMessage): FoundMessage {
+    if (this.found_.size > 5000) this.found_.clear();
+    this.found_.set(id, found);
+    return found;
+  }
+
   /** Keys to try, the most specific first: `added@female_one`, `added@female`, `added_one`, `added`. */
-  private variants_(lang: string, key: string, { count, ordinal, context }: MessageSelector) {
+  private variants_(
+    lang: string,
+    key: string,
+    context?: string,
+    count?: number,
+    ordinal?: boolean
+  ) {
     const names = context ? [`${key}@${context}`, key] : [key];
     if (count === undefined) return names;
     // Each language has its own plural forms, so the form is selected per language
@@ -509,8 +569,8 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     );
   }
 
-  private warnAboutMissing_(key: string, lang: string) {
-    const bundle = this.bundles_[lang];
+  private warnAboutMissing_(key: string, lang: string, bundle?: LocaleBundle) {
+    if (!WARNINGS) return;
     const message = getPath(bundle, key);
     if (!bundle) this.warn_(`No bundle loaded for lang "${lang}"`);
     else if (message === undefined) this.warn_(`Missing key "${key}" in lang "${lang}"`);
@@ -552,20 +612,25 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   ): string {
     // Links are resolved in the message itself, before any values are inserted,
     // so "@:key" or "{name}" inside a value always stays plain text.
-    const template = this.expandLinks_(found.message, [found.key]);
+    const parts = (found.parts ??= this.split_(found));
     const useEscape = options?.escapeParameter ?? this.escapeParameter_;
-    const result = vars
-      ? this.format_(template, found, useEscape ? escapeParams(vars) : vars)
-      : template;
+    if (!useEscape) return this.format_(parts, found, vars);
+    if (!HTML) return turnedOff("html");
+    const result = this.format_(parts, found, vars && escapeParams(vars));
+    return typeof result === "string" ? sanitizeHtml(result) : result;
+  }
 
-    return useEscape && typeof result === "string" ? sanitizeHtml(result) : result;
+  private split_({ message, key }: FoundMessage): string[] {
+    // Most messages have neither links nor variables, and this check is much faster
+    if (message.includes("@:")) message = this.expandLinks_(message, [key]);
+    return message.includes("{") ? message.split(/\{([^{}]+)\}/) : [message];
   }
 
   /** Replaces linked keys (@:some.key) with their messages. */
   private expandLinks_(message: string, path: string[]): string {
     return message.replace(/@:(\w+(?:\.\w+)*)/g, (_, refKey: string) => {
       if (path.includes(refKey)) {
-        this.warn_(`Circular link: ${[...path, refKey].join(" -> ")}`);
+        if (WARNINGS) this.warn_(`Circular link: ${[...path, refKey].join(" -> ")}`);
         return refKey;
       }
       const linked = this.lookup_(refKey);
@@ -574,23 +639,28 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   }
 
   private format_(
-    template: string,
+    parts: string[],
     { lang, key }: FoundMessage,
-    vars: Record<string, any>
+    vars?: Record<string, any>
   ): string {
+    const join = (toText: (name: string) => string) => {
+      let text = parts[0];
+      for (let i = 1; i < parts.length; i += 2) text += toText(parts[i]) + parts[i + 1];
+      return text;
+    };
+
     // --- ICU integration hook ---
-    if (this.messageCompiler_) {
+    if (vars && this.messageCompiler_) {
       try {
         const locale = toIntlLocale(lang);
+        const template = join((name) => `{${name}}`);
         const fn = this.messageCompiler_(template, { locale, key });
         return fn({ values: vars, locale, key });
       } catch (err) {
-        this.warn_(`Formatter error for key "${key}": ${(err as Error).message}`);
+        if (WARNINGS) this.warn_(`Formatter error for key "${key}": ${(err as Error).message}`);
       }
     }
 
-    return template.replace(/\{([^{}]+)\}/g, (placeholder, name: string) =>
-      hasOwn(vars, name) ? String(vars[name]) : placeholder
-    );
+    return join((name) => (hasOwn(vars, name) ? String(vars![name]) : `{${name}}`));
   }
 }

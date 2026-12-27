@@ -2,6 +2,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { build, createLogger, createServer, type InlineConfig, type ViteDevServer } from "vite";
 import { SwiftI18n } from "./i18n.js";
@@ -22,6 +24,7 @@ const read = (file: string) => readFileSync(join(root, file), "utf8");
 
 function getConfig(options: Partial<SwiftI18nPluginOptions> = {}) {
   const customLogger = createLogger();
+  customLogger.info = () => {};
   customLogger.warn = customLogger.error = (message) => void logs.push(message);
   return {
     root,
@@ -224,6 +227,247 @@ describe("build", () => {
     expect(code).toContain("Крамниця");
     expect(code).not.toMatch(/swift-i18n:update|onCreate/);
     expect(() => read("src/swift-i18n.d.ts")).toThrow();
+  });
+
+  describe("with missing translations", () => {
+    /** Builds the application, writes it to the disk and runs it in Node.js. */
+    async function load() {
+      write("src/main.js", 'export { options } from "virtual:swift-i18n";');
+      const outDir = join(root, "out");
+      await build({
+        ...getConfig({ types: false }),
+        build: {
+          outDir,
+          minify: false,
+          modulePreload: false,
+          rollupOptions: {
+            input: join(root, "src/main.js"),
+            preserveEntrySignatures: "strict",
+            output: { entryFileNames: "main.mjs", chunkFileNames: "[name]-[hash].mjs" },
+          },
+        },
+      });
+      const { options } = await import(
+        /* @vite-ignore */ pathToFileURL(join(outDir, "main.mjs")).href
+      );
+      return options;
+    }
+
+    it("takes them from the base language without loading it", async () => {
+      write("locales/en.json", {
+        hi: "Hello",
+        only: { en: "Only {x}" },
+        empty: "Filled",
+        cats_one: "{count} cat",
+        cats_other: "{count} cats",
+        dogs_one: "{count} dog",
+        dogs_other: "{count} dogs",
+      });
+      write("locales/uk.json", {
+        hi: "Привіт",
+        empty: "",
+        cats_one: "{count} кіт",
+        cats_few: "{count} коти",
+        cats_many: "{count} котів",
+        cats_other: "{count} кота",
+        dogs_one: "{count} пес",
+      });
+      write("locales/en/shop.json", { title: "Shop", cart: "Cart" });
+      write("locales/uk/shop.json", { title: "Крамниця" });
+      write("locales/en/blog.json", { title: "Blog" });
+
+      const options = await load();
+      const loader = vi.fn(options.loader);
+      const onMissing = vi.fn();
+      const i18n = new SwiftI18n({
+        ...options,
+        loader,
+        onMissing,
+        warnOnMissing: false,
+        lang: "uk",
+        namespaces: ["shop"],
+      });
+      await i18n.init();
+      await i18n.loadNamespace("blog"); // has no Ukrainian file at all
+      expect(loader.mock.calls).toEqual([["uk"]]);
+
+      const read = () => [
+        i18n.t("hi"),
+        i18n.t("only.en", { x: 1 }),
+        i18n.t("empty"),
+        i18n.plural("cats", 5),
+        i18n.plural("dogs", 1),
+        i18n.plural("dogs", 21),
+        i18n.t("shop.title"),
+        i18n.t("shop.cart"),
+        i18n.t("blog.title"),
+        i18n.t("nope"),
+      ];
+      const expected = [
+        "Привіт",
+        "Only 1",
+        "Filled",
+        "5 котів",
+        "1 пес",
+        "21 пес",
+        "Крамниця",
+        "Cart",
+        "Blog",
+        "nope",
+      ];
+      expect(read()).toEqual(expected);
+      expect(i18n.plural("dogs", 5)).toBe("5 dogs"); // by the English rules
+      expect([i18n.exists("only.en"), i18n.exists("only.en", "uk")]).toEqual([true, false]);
+      expect(onMissing).toHaveBeenCalledWith({ key: "only.en", lang: "uk", usedLang: "en" });
+
+      // The same messages without the plugin
+      const plain = new SwiftI18n({
+        ...options,
+        warnOnMissing: false,
+        lang: "uk",
+        fallbackLang: "en",
+        namespaces: ["shop", "blog"],
+      });
+      await plain.init();
+      expect(plain.plural("dogs", 5)).toBe("5 dogs");
+
+      // A server passes everything to the browser
+      const client = new SwiftI18n({
+        ...options,
+        warnOnMissing: false,
+        initialState: i18n.getState(),
+      });
+      expect([client.t("only.en", { x: 1 }), client.t("shop.cart")]).toEqual(["Only 1", "Cart"]);
+    });
+
+    it("adds nothing to complete languages", async () => {
+      const { loader, fallbackLang } = await load();
+      expect(fallbackLang).toBeUndefined();
+      expect(await loader("uk")).toEqual({ hi: "Привіт" });
+    });
+  });
+
+  describe("features", () => {
+    /** Builds the library together with the application and runs the result. */
+    async function buildLibrary(features?: SwiftI18nPluginOptions["features"], code = "") {
+      const library = join(import.meta.dirname, "i18n.ts").replace(/\\/g, "/");
+      write("src/main.js", `${code}\nexport { SwiftI18n } from ${JSON.stringify(library)};`);
+      const outDir = join(root, `out-${Math.random()}`);
+      await build({
+        ...getConfig({ types: false, features }),
+        build: {
+          outDir,
+          rollupOptions: {
+            input: join(root, "src/main.js"),
+            preserveEntrySignatures: "strict",
+            output: { entryFileNames: "main.mjs" },
+          },
+        },
+      });
+      const file = join(outDir, "main.mjs");
+      const { SwiftI18n: Built } = await import(/* @vite-ignore */ pathToFileURL(file).href);
+      const i18n: SwiftI18n = new Built({
+        defaultLang: "en",
+        lang: "en",
+        loader: async () => ({ hi: "Hi {name}", errors: { A: "Error A" } }),
+      });
+      await i18n.init();
+      return { i18n, size: readFileSync(file).length };
+    }
+    const off = { html: false, trans: false, tError: false, warnings: false };
+
+    it("are all included by default", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { i18n } = await buildLibrary();
+      expect(i18n.t("hi", { name: "<b>" }, { escapeParameter: true })).toBe("Hi &lt;b&gt;");
+      expect(i18n.tError("A")).toBe("Error A");
+      expect(i18n.rich("hi")).toEqual(["Hi {name}"]);
+      i18n.t("nope");
+      expect(warn).toHaveBeenCalledWith('[swift-i18n] Missing key "nope" in lang "en"');
+    });
+
+    it("make the build smaller and fail when they are used anyway", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      warn.mockClear();
+      const full = await buildLibrary({});
+      const { i18n, size } = await buildLibrary(off);
+      expect(size).toBeLessThan(full.size * 0.8);
+      expect(i18n.t("hi", { name: "Al" })).toBe("Hi Al");
+      expect(i18n.t("nope")).toBe("nope");
+      expect(warn).not.toHaveBeenCalled();
+      // Text that should be safe must not appear without escaping
+      expect(() => i18n.t("hi", { name: "<b>" }, { escapeParameter: true })).toThrow("html");
+      expect(() => i18n.tError("A")).toThrow("tError");
+      expect(() => i18n.rich("hi")).toThrow("trans");
+    });
+
+    it.each([
+      ["html", "t('a', {}, { escapeParameter: true });"],
+      ["trans", 'import { Trans } from "swift-i18n/vue-plugin"; use(Trans);'],
+      ["tError", "const { tError } = useI18n();"],
+    ])("stop the build if the application needs %s", async (feature, code) => {
+      await expect(buildLibrary(off, code)).rejects.toThrow(`"${feature}" is turned off`);
+      if (feature !== "trans")
+        await buildLibrary({ ...off, [feature]: true }, `() => { ${code} };`);
+    });
+  });
+
+  describe("preload", () => {
+    async function getPage(options: Partial<SwiftI18nPluginOptions>, config: InlineConfig = {}) {
+      write("index.html", '<head></head><script type="module" src="/src/main.js"></script>');
+      mkdirSync(join(root, "nested"), { recursive: true });
+      write("nested/page.html", '<script type="module" src="/src/main.js"></script>');
+      const input = [join(root, "index.html"), join(root, "nested/page.html")];
+      const result: any = await build({
+        ...getConfig({ types: false, ...options }),
+        ...config,
+        build: { write: false, rollupOptions: { input } },
+      });
+      const find = (name: string) => result.output.find((item: any) => item.fileName === name);
+      const messages = (text: string) =>
+        result.output.find((item: any) => item.code?.includes(text)).fileName;
+      return { html: find("index.html").source, nested: find("nested/page.html").source, messages };
+    }
+
+    /** Runs the script of the page and returns what it preloads. */
+    function run(html: string, language: string, { cookie = "", stored = "" } = {}) {
+      const { window } = new JSDOM("<head></head>", {
+        url: "https://x.test/",
+        runScripts: "outside-only",
+      });
+      Object.defineProperty(window.navigator, "language", { value: language });
+      if (cookie) window.document.cookie = `swift_i18n_lang=${cookie}`;
+      if (stored) window.localStorage.setItem("swift_i18n_lang", stored);
+      window.eval(/<script>([\s\S]*?)<\/script>/.exec(html)![1]);
+      return window.document.querySelector("link")?.getAttribute("href");
+    }
+
+    it("loads the language of the user", async () => {
+      write("locales/pt_BR.json", { hi: "Olá" });
+      const { html, messages } = await getPage({ preload: true });
+      const [en, uk, pt] = ["Hello", "Привіт", "Olá"].map((text) => `/${messages(text)}`);
+      expect(run(html, "uk-UA")).toBe(uk);
+      expect(run(html, "fr")).toBe(en);
+      expect(run(html, "pt-BR")).toBe(pt);
+      expect(run(html, "pt")).toBe(pt);
+      expect(run(html, "en", { stored: "uk" })).toBe(uk);
+      expect(run(html, "uk", { cookie: "en", stored: "uk" })).toBe(en);
+      expect(run(html, "uk", { cookie: "zz" })).toBe(uk);
+    });
+
+    it("supports a base path", async () => {
+      const cdn = await getPage({ preload: true }, { base: "https://cdn.test/app/" });
+      expect(run(cdn.html, "uk")).toBe(`https://cdn.test/app/${cdn.messages("Привіт")}`);
+      const relative = await getPage({ preload: true }, { base: "./" });
+      expect(run(relative.html, "uk")).toBe(`./${relative.messages("Привіт")}`);
+      expect(run(relative.nested, "uk")).toBe(`../${relative.messages("Привіт")}`);
+    });
+
+    it("is off by default and without messages of the base language", async () => {
+      expect((await getPage({})).html).not.toContain('modulepreload"');
+      write("src/main.js", "console.log(1)");
+      expect((await getPage({ preload: true })).html).not.toContain("swift_i18n_lang");
+    });
   });
 
   it("fails on incomplete translations only in strict mode", async () => {

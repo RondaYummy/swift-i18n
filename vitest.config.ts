@@ -8,7 +8,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "html", "json-summary", "lcov"],
       include: ["src/**"],
-      exclude: ["src/**/*.test.*", "src/types/**", "src/index.ts", "src/bin.ts"],
+      exclude: ["src/**/*.test.*", "src/types/**", "src/index.ts", "src/bin.ts", "src/flags.ts"],
     },
   },
 });

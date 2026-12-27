@@ -37,6 +37,47 @@ await createSwiftI18n({ ...options, fallbackLang: { 'uk-UA': 'uk', default: 'en'
 
 You can keep your own `loader`. Types and checks work with it too, but the page is reloaded when messages change.
 
+## Only one file for a user
+
+In the build every language contains the messages it lacks, taken from the base language. So a user loads one file, and the base language is not needed as a fallback. If a translation is complete, nothing is added.
+
+For the same reason `fallbackLang` is not set in the build. If you set it yourself, that language is loaded too.
+
+## Faster first page
+
+By default the browser loads the application, runs it, and only then asks for the messages. With `preload` it asks for them right away:
+
+```ts
+swiftI18n({ locales: 'src/locales', preload: true });
+```
+
+The plugin adds a small inline script to the page. It chooses the language like the library does and starts loading its file.
+
+- Do not use it with server-side rendering: the messages are already in the page.
+- If your Content Security Policy forbids inline scripts, the script does not run, and everything works as without it.
+
+## Smaller library
+
+Leave out the parts that your application does not use:
+
+```ts
+swiftI18n({
+  locales: 'src/locales',
+  features: { html: false, warnings: false },
+});
+```
+
+| Feature | What it is | Size, gzip |
+| --- | --- | --: |
+| `html` | The [`escapeParameter`](./escape) option for messages rendered as HTML | 0.6 KB |
+| `trans` | The [`<Trans>`](./trans) component | 0.3 KB |
+| `warnings` | [Warnings](./warnings) in the console; `onMissing` still works | 0.2 KB |
+| `tError` | The [`tError()`](./errors) function | 0.2 KB |
+
+With everything turned off the library takes 4.1 KB instead of 5.6 KB.
+
+It affects only the build, so you still see warnings during development. If your code uses something that is turned off, the build stops with an error.
+
 ## Options
 
 | Option | Default | |
@@ -45,6 +86,8 @@ You can keep your own `loader`. Types and checks work with it too, but the page 
 | `base` | `'en'` | Language that the others are compared with |
 | `types` | `'src/swift-i18n.d.ts'` with TypeScript | File for the generated types, or `false` |
 | `strict` | `false` | Fail `vite build` if translations are incomplete |
+| `preload` | `false` | Start loading the language together with the application, see [below](#faster-first-page) |
+| `features` | all on | Parts of the library to leave out, see [below](#smaller-library) |
 
 The file with types must be covered by `include` in `tsconfig.json`. Commit it if you check types without running Vite first, for example in CI.
 

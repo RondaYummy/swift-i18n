@@ -53,7 +53,7 @@ The exit code is `1` if the code uses a key that has no message. Unused keys are
 npx swift-i18n usage src --locales src/locales --strict --keep "errors.*" --keep "roles.*"
 ```
 
-The command never changes your files.
+The command never changes your files. Results for unchanged files are kept in `node_modules/.cache/swift-i18n`, so the next runs are much faster. Use `--no-cache` to parse everything again.
 
 ## Generate types
 

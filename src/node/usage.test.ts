@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import * as compiler from "vue/compiler-sfc";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { compareUsage, findKeys, scanFiles, type CodeUsage } from "./usage.js";
@@ -185,6 +185,47 @@ describe("scanFiles", () => {
       `module.exports = require(${JSON.stringify(compilerPath)});`
     );
     expect(summary(scanFiles([dir]))).toEqual(["1 message a", "1 message b"]);
+  });
+
+  it("does not parse unchanged files again", () => {
+    writeFileSync(join(dir, "a.vue"), "<template>{{ title }}</template>");
+    const cache = join(dir, "node_modules/.cache/swift-i18n/usage.json");
+    const scan = () => summary(scanFiles([dir], true));
+    mkdirSync(join(dir, "node_modules"));
+    expect(scan()).toEqual(["1 message b"]);
+
+    // Proves that the second run uses the cache
+    const content = readFileSync(cache, "utf8");
+    writeFileSync(cache, content.replace('"key":"b"', '"key":"cached"'));
+    expect(scan()).toEqual(["1 message cached"]);
+    expect(summary(scanFiles([dir]))).toEqual(["1 message b"]);
+
+    writeFileSync(join(dir, "nested/b.ts"), 't("changed")');
+    expect(scan()).toEqual(["1 message changed"]);
+    rmSync(join(dir, "nested/b.ts"));
+    expect(scan()).toEqual([]);
+  });
+
+  it("ignores a cache that is damaged, old or cannot be written", () => {
+    writeFileSync(join(dir, "a.vue"), "<template />");
+    const cache = join(dir, "node_modules/.cache/swift-i18n/usage.json");
+    mkdirSync(dirname(cache), { recursive: true });
+    for (const content of ["{ broken", JSON.stringify({ version: "0.0.1", files: null })]) {
+      writeFileSync(cache, content);
+      expect(summary(scanFiles([dir], true))).toEqual(["1 message b"]);
+    }
+    rmSync(cache);
+    mkdirSync(cache); // a folder in place of the file
+    expect(summary(scanFiles([dir], true))).toEqual(["1 message b"]);
+  });
+
+  it("finds keys in strings of files without calls", () => {
+    writeFileSync(join(dir, "a.vue"), "<template />");
+    writeFileSync(join(dir, "menu.js"), "export const menu = ['menu.home', \"menu.about\"];");
+    const { strings, dynamic } = scanFiles([dir]);
+    expect(strings).toContain("menu.home");
+    expect(strings).toContain("menu.about");
+    expect(dynamic).toEqual([]);
   });
 
   it("accepts single files", () => {

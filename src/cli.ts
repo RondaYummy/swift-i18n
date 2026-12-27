@@ -7,7 +7,7 @@ import {
   readLocales,
   type Messages,
 } from "./node/locales.js";
-import { compareUsage, scanFiles } from "./node/usage.js";
+import { compareUsage, scanFiles, type CodeUsage } from "./node/usage.js";
 
 const HELP = `Usage:
   swift-i18n check <locales-dir> [--base en]    Compare all languages with the base one
@@ -15,6 +15,7 @@ const HELP = `Usage:
   swift-i18n usage <source...> --locales <dir>  Find missing and unused keys in the code
       [--base en] [--keep "errors.*"]           Keys to treat as used; can be repeated
       [--strict]                                Fail on unused keys too
+      [--no-cache]                              Parse all files again
 
 Locales are either files (locales/en.json) or folders with one file per
 namespace (locales/en/checkout.json). Both can be combined.`;
@@ -31,6 +32,7 @@ export function run(argv: string[]): number {
         locales: { type: "string" },
         keep: { type: "string", multiple: true },
         strict: { type: "boolean" },
+        "no-cache": { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -44,7 +46,7 @@ export function run(argv: string[]): number {
     if (command === "types" && paths[0]) return types(paths[0], values.out);
     if (command === "usage" && paths[0] && values.locales) {
       const base = getBase(readLocales(values.locales), values.base, values.locales);
-      return usage(paths, base, values.keep, values.strict);
+      return usage(scanFiles(paths, !values["no-cache"]), base, values.keep, values.strict);
     }
     console.error(HELP);
     return 2;
@@ -86,8 +88,7 @@ function types(path: string, out?: string): number {
   return 0;
 }
 
-function usage(paths: string[], base: Messages, keep?: string[], strict?: boolean): number {
-  const found = scanFiles(paths);
+function usage(found: CodeUsage, base: Messages, keep?: string[], strict?: boolean): number {
   const { missing, unused } = compareUsage(found, base, keep);
   const print = (title: string, lines: string[]) => {
     if (lines.length) console.log(`${title}\n${lines.map((line) => `    ${line}\n`).join("")}`);

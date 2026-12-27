@@ -506,6 +506,57 @@ describe("exists", () => {
   });
 });
 
+describe("remembered messages", () => {
+  it("are forgotten when anything changes", async () => {
+    const namespaceLoader = async (lang: string) => ({ title: `shop ${lang}`, link: "@:a" });
+    const i18n = create({ namespaceLoader });
+    await i18n.init();
+    const read = () => [
+      i18n.t("a"),
+      i18n.plural("cats", 1),
+      i18n.t("shop.title"),
+      i18n.t("shop.link"),
+    ];
+    expect(read()).toEqual(["a en", "1 cat", "shop.title", "shop.link"]);
+    await i18n.loadNamespace("shop");
+    expect(read()).toEqual(["a en", "1 cat", "shop en", "a en"]);
+    i18n.setMessages("en", { a: "new", cats_one: "one" });
+    expect(read()).toEqual(["new", "one", "shop en", "new"]);
+    await i18n.changeLanguage("uk");
+    expect(read()).toEqual(["a uk", "cats", "shop uk", "a uk"]);
+    await i18n.changeLanguage("en");
+    expect(read()).toEqual(["new", "one", "shop en", "new"]);
+  });
+
+  it("do not mix contexts, counts and values", async () => {
+    const loader = async () => ({
+      x: "x {v}",
+      "x@f": "f {v}",
+      x_one: "one",
+      x_other: "{count} {v}",
+    });
+    const i18n = create({ loader });
+    await i18n.init();
+    for (let round = 0; round < 2; round++) {
+      expect(i18n.t("x", { v: 1 })).toBe("x 1");
+      expect(i18n.t("x", { v: 2 })).toBe("x 2");
+      expect(i18n.t("x")).toBe("x {v}");
+      expect(i18n.t("x", { v: 1 }, { context: "f" })).toBe("f 1");
+      expect(i18n.plural("x", 1)).toBe("one");
+      expect(i18n.plural("x", 5, { v: "a" })).toBe("5 a");
+      expect(i18n.plural("x", 5, { v: "a" }, { context: "f" })).toBe("f a");
+      expect(i18n.ordinal("x", 5)).toBe("x");
+    }
+  });
+
+  it("do not take all the memory", async () => {
+    const i18n = create();
+    await i18n.init();
+    for (let count = 0; count < 5200; count++) i18n.plural("cats", count);
+    expect([i18n.plural("cats", 1), i18n.plural("cats", 3)]).toEqual(["1 cat", "3 cats"]);
+  });
+});
+
 describe("incomplete setups", () => {
   it("explains that a language cannot be loaded without a loader", async () => {
     const initialState = { lang: "en", messages: { en: { a: "a" } }, namespaces: [] };

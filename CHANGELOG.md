@@ -2,6 +2,19 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.3.0 (2026-12-27)
+
+### Added
+
+- Vite plugin: `preload` option to load the language together with the application
+- Vite plugin: `features` option to leave out unused parts of the library, down to 4.1 KB
+
+### Changed
+
+- Vite plugin: in the build every language contains the messages it lacks, so the base language is not loaded as a fallback
+- Messages are parsed once and remembered: `t()` is 10 to 30 times faster, `plural()` 4 to 7 times
+- `swift-i18n usage` skips files without translations and remembers unchanged files: from 15 seconds to 1 on a project with 590 files, and to 0.3 when repeated
+
 ## 2.2.1 (2026-12-27)
 
 ### Fixed

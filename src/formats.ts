@@ -8,20 +8,22 @@ export interface CurrencyOptions extends Intl.NumberFormatOptions {
   minor?: boolean;
 }
 
-const cache = new Map<string, unknown>();
+const caches = new Map<unknown, Map<string, any>>();
 
 /** Creating `Intl` objects is slow, and lists format hundreds of values with the same options. */
 export function cached<T>(
-  Type: { new (locale: string, options?: any): T; name: string },
+  Type: { new (locale: string, options?: any): T },
   lang: string,
-  options?: object
+  options?: Record<string, any>
 ): T {
-  const locale = toIntlLocale(lang);
-  const id = `${Type.name}/${locale}/${JSON.stringify(options)}`;
-  let item = cache.get(id) as T | undefined;
+  let id = lang;
+  for (const name in options) id += `,${name}:${options[name]}`;
+  let cache = caches.get(Type);
+  if (!cache) caches.set(Type, (cache = new Map()));
+  let item: T | undefined = cache.get(id);
   if (!item) {
     if (cache.size >= 500) cache.clear();
-    item = new Type(locale, options);
+    item = new Type(toIntlLocale(lang), options);
     cache.set(id, item);
   }
   return item;

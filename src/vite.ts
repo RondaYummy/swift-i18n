@@ -1,14 +1,20 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ErrorPayload, ModuleNode, Plugin, ResolvedConfig, ViteDevServer } from "vite";
+import { LANG_KEY } from "./constants/index.js";
+import { toIntlLocale } from "./locale.js";
 import {
   compareLocales,
   findLanguages,
+  findMissingMessages,
   generateTypes,
   parseMessages,
   readLocale,
   readLocales,
 } from "./node/locales.js";
+
+const toPosix = (path: string) => path.replace(/\\/g, "/");
 
 export interface SwiftI18nPluginOptions {
   /** The folder with `en.json` or `en/checkout.json`. */
@@ -22,13 +28,47 @@ export interface SwiftI18nPluginOptions {
   types?: string | false;
   /** Fail the build if translations are incomplete. Default: `false`. */
   strict?: boolean;
+  /**
+   * Add a small inline script to the page that starts loading the language together with
+   * the application. For applications without server-side rendering. Default: `false`.
+   */
+  preload?: boolean;
+  /** Parts of the library to leave out of the build. All are on by default. */
+  features?: {
+    /** The `escapeParameter` option for messages that are rendered as HTML, 0.6 KB. */
+    html?: boolean;
+    /** The `<Trans>` component, 0.3 KB. */
+    trans?: boolean;
+    /** The `tError()` function, 0.2 KB. */
+    tError?: boolean;
+    /** Warnings in the console about missing messages, 0.2 KB. `onMissing` still works. */
+    warnings?: boolean;
+  };
 }
+
+/** What application code contains when it uses a part of the library. */
+const FEATURE_USAGE = {
+  html: /\bescapeParameter\b/,
+  trans: /\bTrans\b[^;]*swift-i18n\/|\.rich\(/,
+  tError: /\btError\b/,
+};
+/** `flags.js` of this package, or `flags.ts` in its own tests. */
+const FLAGS_FILE = /^flags\.[jt]s$/;
+const ownFolder = toPosix(realpathSync.native(fileURLToPath(new URL(".", import.meta.url))));
 
 const VIRTUAL_ID = "virtual:swift-i18n";
 const RESOLVED_ID = "\0" + VIRTUAL_ID;
+/** `virtual:swift-i18n/uk` and `virtual:swift-i18n/uk/checkout` are messages in the build. */
+const MESSAGES_PREFIX = `${RESOLVED_ID}/`;
 const UPDATE_EVENT = "swift-i18n:update";
 
-const toPosix = (path: string) => path.replace(/\\/g, "/");
+/** Runs in the page, so it is plain old JavaScript. Chooses the language like `detectLanguage`. */
+const preloadScript = (files: Record<string, string>, base: string) =>
+  `(function(f,b){try{var c=document.cookie.match(/(?:^|; )${LANG_KEY}=([^;]+)/),n=navigator.language||"",` +
+  `l=[c&&c[1],localStorage.getItem("${LANG_KEY}"),n,n.split("-")[0],b],i=0,e;` +
+  `while(!f[l[i]])i++;e=document.createElement("link");e.rel="modulepreload";e.crossOrigin="";` +
+  `e.href=f[l[i]];document.head.appendChild(e)}catch(e){}})` +
+  `(${JSON.stringify(files).replace(/</g, "\\u003c")},${JSON.stringify(base)})`;
 
 /** Keeps types up to date, reports missing messages and updates them without a page reload. */
 export function swiftI18n(options: SwiftI18nPluginOptions): Plugin {
@@ -54,6 +94,36 @@ export function swiftI18n(options: SwiftI18nPluginOptions): Plugin {
           .map((name) => `${lang}/${name}`),
       ];
     });
+
+  const isOn = (feature: keyof NonNullable<SwiftI18nPluginOptions["features"]>) =>
+    options.features?.[feature] !== false;
+
+  function isFlagsFile(id: string) {
+    const file = id.replace(/[?#].*$/, "");
+    if (!FLAGS_FILE.test(basename(file)) || !existsSync(file)) return false;
+    return toPosix(realpathSync.native(dirname(file))) === ownFolder;
+  }
+
+  const readMessages = (id: string) => {
+    const file = join(dir, `${id}.json`);
+    return existsSync(file) ? parseMessages(readFileSync(file, "utf8"), file) : {};
+  };
+
+  /** Messages for the build. Those that are missing come along from the base language. */
+  function loadMessages(id: string): string {
+    const [lang, namespace] = id.split("/");
+    const messages = readMessages(id);
+    const missing = findMissingMessages(
+      lang,
+      messages,
+      readMessages(namespace ? `${base}/${namespace}` : base)
+    );
+    const content = Object.keys(missing).length
+      ? { ...messages, "@fallback": { lang: base, messages: missing } }
+      : messages;
+    // Browsers parse JSON faster than the same object in JavaScript
+    return `export default JSON.parse(${JSON.stringify(JSON.stringify(content))})`;
+  }
 
   function writeTypes() {
     if (!typesFile) return;
@@ -122,15 +192,40 @@ export function swiftI18n(options: SwiftI18nPluginOptions): Plugin {
     },
 
     resolveId(id) {
-      return id === VIRTUAL_ID ? RESOLVED_ID : undefined;
+      return id === VIRTUAL_ID || id.startsWith(`${VIRTUAL_ID}/`) ? `\0${id}` : undefined;
     },
 
     load(id) {
+      const isBuild = config.command === "build";
+      if (id.startsWith(MESSAGES_PREFIX)) {
+        const item = id.slice(MESSAGES_PREFIX.length);
+        const [, ...namespace] = item.split("/");
+        for (const name of [item, [base, ...namespace].join("/")]) {
+          const file = join(dir, `${name}.json`);
+          if (existsSync(file)) this.addWatchFile(file);
+        }
+        return loadMessages(item);
+      }
+      if (isBuild && options.features && isFlagsFile(id)) {
+        return `export const HTML = ${isOn("html")}, TRANS = ${isOn("trans")};
+export const ERRORS = ${isOn("tError")}, WARNINGS = ${isOn("warnings")};
+export function turnedOff(feature) {
+  throw new Error("swift-i18n: turned off: " + feature);
+}`;
+      }
       if (id !== RESOLVED_ID) return undefined;
-      const files = listIds()
+
+      const langs = findLanguages(dir);
+      const ids = new Set(listIds());
+      if (isBuild) {
+        // A language without a file still needs the messages of the base language
+        const names = [...ids].filter((item) => item.split("/")[0] === base);
+        for (const lang of langs) for (const name of names) ids.add(name.replace(base, lang));
+      }
+      const files = [...ids]
         .map((item) => {
-          const path = JSON.stringify(toPosix(join(dir, `${item}.json`)));
-          return `  ${JSON.stringify(item)}: () => import(${path}),`;
+          const path = isBuild ? `${VIRTUAL_ID}/${item}` : toPosix(join(dir, `${item}.json`));
+          return `  ${JSON.stringify(item)}: () => import(${JSON.stringify(path)}),`;
         })
         .join("\n");
 
@@ -139,13 +234,13 @@ const load = async (id) => files[id] ? (await files[id]()).default : {};
 
 export const options = {
   defaultLang: ${JSON.stringify(base)},
-  fallbackLang: ${JSON.stringify(base)},
-  supportedLangs: ${JSON.stringify(findLanguages(dir))},
+  fallbackLang: ${isBuild ? "undefined" : JSON.stringify(base)},
+  supportedLangs: ${JSON.stringify(langs)},
   loader: load,
   namespaceLoader: (lang, namespace) => load(lang + "/" + namespace),
 };
 `;
-      if (config.command === "build") return code;
+      if (isBuild) return code;
       // Instances receive new messages directly; later requests must not get the old module
       return `${code}
 if (import.meta.hot && typeof document !== "undefined") {
@@ -162,6 +257,49 @@ if (import.meta.hot && typeof document !== "undefined") {
   });
 }
 `;
+    },
+
+    transform(code, id) {
+      const file = toPosix(id);
+      // The library itself is outside of node_modules when it is linked
+      if (
+        !options.features ||
+        /\/node_modules\/|\0/.test(file) ||
+        file.startsWith(`${ownFolder}/`)
+      ) {
+        return undefined;
+      }
+      for (const [feature, pattern] of Object.entries(FEATURE_USAGE)) {
+        if (isOn(feature as keyof typeof FEATURE_USAGE) || !pattern.test(code)) continue;
+        this.error(
+          `[swift-i18n] "${feature}" is turned off in the features of the plugin, but this file uses it`
+        );
+      }
+      return undefined;
+    },
+
+    transformIndexHtml: {
+      order: "post",
+      handler(_, { bundle, path }) {
+        if (!options.preload || !bundle) return undefined;
+        // With a relative base the address depends on the depth of the page
+        const root = /^\.?\/?$/.test(config.base) && config.base !== "/";
+        const prefix = root ? "../".repeat(path.split("/").length - 2) || "./" : config.base;
+        const files: Record<string, string> = {};
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== "chunk" || !chunk.facadeModuleId?.startsWith(MESSAGES_PREFIX))
+            continue;
+          const id = chunk.facadeModuleId.slice(MESSAGES_PREFIX.length);
+          if (!id.includes("/")) files[id] = prefix + chunk.fileName;
+        }
+        // The browser says "pt-BR" or "pt" for the file "pt_BR"
+        for (const lang of Object.keys(files)) {
+          for (const alias of [toIntlLocale(lang), lang.split(/[-_]/)[0]])
+            files[alias] ??= files[lang];
+        }
+        if (!files[base]) return undefined;
+        return [{ tag: "script", children: preloadScript(files, base), injectTo: "head-prepend" }];
+      },
     },
 
     configureServer(server) {

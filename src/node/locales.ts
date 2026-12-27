@@ -128,6 +128,37 @@ export function compareLocales(lang: string, messages: Messages, base: Messages)
   return problems;
 }
 
+/**
+ * Messages of the base language that a language lacks. A plural message is taken as a
+ * whole if any form is missing, because the forms of two languages cannot be mixed.
+ */
+export function findMissingMessages(lang: string, messages: Messages, base: Messages): Messages {
+  const expected = flatten(base);
+  const actual = flatten(messages);
+  const has = (key: string) => typeof actual.get(key) === "string" && actual.get(key) !== "";
+
+  const isComplete = (key: string) => {
+    const neutral = withoutContext(key);
+    const name = pluralName(neutral);
+    if (!name || !expected.has(`${name}_other`)) return has(neutral);
+    if (has(name)) return true; // the same text for every number
+    const type = name.endsWith("_ordinal") ? "ordinal" : "cardinal";
+    const rules = new Intl.PluralRules(toIntlLocale(lang), { type });
+    return rules.resolvedOptions().pluralCategories.every((form) => has(`${name}_${form}`));
+  };
+
+  const result: Messages = {};
+  for (const [key, message] of expected) {
+    if (isComplete(key)) continue;
+    const path = key.split(".");
+    const last = path.pop()!;
+    let target = result;
+    for (const part of path) target = (target[part] ??= {}) as Messages;
+    target[last] = message;
+  }
+  return result;
+}
+
 /** Generates a declaration file with literal messages, so that variables are checked too. */
 export function generateTypes(messages: Messages): string {
   const print = (value: unknown, indent: string): string => {

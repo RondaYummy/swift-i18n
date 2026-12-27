@@ -1,6 +1,6 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { extname, join, resolve } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
 import { flatten, pluralName, withoutContext, type Messages } from "./locales.js";
 
@@ -54,11 +54,18 @@ function isNode(value: unknown): value is Node {
   return typeof value === "object" && value !== null && typeof (value as Node).type === "string";
 }
 
+/** Positions and comments: large parts of the tree without any code. */
+const SKIPPED = /^(loc|start|end|extra|errors|(leading|trailing|inner)Comments)$/;
+
 function walk(node: Node, visit: (node: Node) => void) {
   visit(node);
-  for (const value of Object.values(node)) {
-    for (const child of Array.isArray(value) ? value : [value]) {
-      if (isNode(child) && child !== node && !child.type.startsWith("Comment")) walk(child, visit);
+  for (const name in node) {
+    const value = node[name];
+    if (typeof value !== "object" || value === null || SKIPPED.test(name)) continue;
+    if (Array.isArray(value)) {
+      for (const child of value) if (isNode(child)) walk(child, visit);
+    } else if (isNode(value)) {
+      walk(value, visit);
     }
   }
 }
@@ -68,8 +75,12 @@ function parseCode(code: string, extension: string): Node {
   if (extension.includes("ts")) plugins.push("typescript");
   // `<T>value` in .ts files conflicts with JSX
   if (extension !== ".ts" && extension !== ".mts") plugins.push("jsx");
-  return parse(code, { sourceType: "unambiguous", errorRecovery: true, plugins })
-    .program as unknown as Node;
+  return parse(code, {
+    sourceType: "unambiguous",
+    errorRecovery: true,
+    attachComment: false,
+    plugins,
+  }).program as unknown as Node;
 }
 
 /** Possible values of an expression, with `*` for unknown parts. */
@@ -252,7 +263,10 @@ export function findKeys(
   const firstDynamic = usage.dynamic.length;
 
   if (extension === ".vue") {
-    const { descriptor, errors } = loadVueCompiler().parse(source, { filename: file });
+    const { descriptor, errors } = loadVueCompiler().parse(source, {
+      filename: file,
+      sourceMap: false,
+    });
     if (errors.length) throw new Error(`${file}: ${errors[0].message}`);
     const scripts = [descriptor.script, descriptor.scriptSetup]
       .filter((block) => block && !block.src)
@@ -289,19 +303,91 @@ function findFiles(path: string): string[] {
     .sort();
 }
 
-export function scanFiles(paths: string[]): CodeUsage {
-  const usage: CodeUsage = { keys: [], dynamic: [], strings: new Set() };
+/** Without any of these there is nothing to find except keys in plain strings. */
+const CALLS = /\b(?:t|plural|ordinal|exists|tError)\s*(?:\?\.\s*)?\(|useI18n|keypath/;
+const STRINGS = /(["'`])([^"'`\s]+)\1/g;
+
+const emptyUsage = (): CodeUsage => ({ keys: [], dynamic: [], strings: new Set() });
+
+function scanFile(path: string, loadVueCompiler: () => unknown): CodeUsage {
+  const usage = emptyUsage();
+  const source = readFileSync(path, "utf8");
+  if (CALLS.test(source)) {
+    findKeys(path.replace(/\\/g, "/"), source, usage, loadVueCompiler);
+  } else {
+    for (const [, , text] of source.matchAll(STRINGS)) usage.strings.add(text);
+  }
+  return usage;
+}
+
+/** Finds the nearest `node_modules`, where tools keep their caches. */
+function findCacheFile(from: string): string | undefined {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    const modules = join(dir, "node_modules");
+    if (existsSync(modules)) return join(modules, ".cache/swift-i18n/usage.json");
+    if (dir === dirname(dir)) return undefined;
+  }
+}
+
+type CachedFile = [stamp: string, keys: KeyUsage[], dynamic: DynamicUsage[], strings: string[]];
+
+interface ScanCache {
+  version: string;
+  files: Record<string, CachedFile>;
+}
+
+function readCache(file: string | undefined, version: string): ScanCache {
+  try {
+    const cache: ScanCache = JSON.parse(readFileSync(file!, "utf8"));
+    if (cache.version === version) return cache;
+  } catch {
+    // No cache yet, or it is damaged
+  }
+  return { version, files: {} };
+}
+
+/** Reads the source files. With `useCache` unchanged files are not parsed again. */
+export function scanFiles(paths: string[], useCache = false): CodeUsage {
+  const usage = emptyUsage();
+  const cacheFile = useCache ? findCacheFile(paths[0]) : undefined;
+  const { version } = createRequire(import.meta.url)("swift-i18n/package.json");
+  const cache = readCache(cacheFile, version);
+  const files: ScanCache["files"] = {};
+  let changed = false;
+
   let compiler: unknown;
   for (const file of paths.flatMap(findFiles)) {
-    findKeys(file.replace(/\\/g, "/"), readFileSync(file, "utf8"), usage, () => {
-      try {
-        // The project's own version of Vue
-        compiler ??= createRequire(resolve(file))("vue/compiler-sfc");
-      } catch (err) {
-        throw new Error(`${file}: "vue" must be installed to read .vue files`, { cause: err });
-      }
-      return compiler;
-    });
+    const { mtimeMs, size } = statSync(file);
+    // The report shows the path as it was passed, so it belongs to the stamp
+    const stamp = `${file}/${mtimeMs}/${size}`;
+    const id = resolve(file);
+    let entry = cache.files[id];
+    if (entry?.[0] !== stamp) {
+      const found = scanFile(file, () => {
+        try {
+          // The project's own version of Vue
+          compiler ??= createRequire(resolve(file))("vue/compiler-sfc");
+        } catch (err) {
+          throw new Error(`${file}: "vue" must be installed to read .vue files`, { cause: err });
+        }
+        return compiler;
+      });
+      entry = [stamp, found.keys, found.dynamic, [...found.strings]];
+      changed = true;
+    }
+    files[id] = entry;
+    usage.keys.push(...entry[1]);
+    usage.dynamic.push(...entry[2]);
+    for (const text of entry[3]) usage.strings.add(text);
+  }
+
+  if (cacheFile && changed) {
+    try {
+      mkdirSync(dirname(cacheFile), { recursive: true });
+      writeFileSync(cacheFile, JSON.stringify({ version, files }));
+    } catch {
+      // A read-only folder only makes the next run slower
+    }
   }
   return usage;
 }
