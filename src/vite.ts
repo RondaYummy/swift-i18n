@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import type { ErrorPayload, Plugin, ResolvedConfig, ViteDevServer } from "vite";
+import type { ErrorPayload, ModuleNode, Plugin, ResolvedConfig, ViteDevServer } from "vite";
 import {
   compareLocales,
   findLanguages,
@@ -185,6 +185,8 @@ if (import.meta.hot && typeof document !== "undefined") {
     },
 
     async handleHotUpdate({ file, modules, read, server }) {
+      // Tailwind watches the generated types too, and old versions of Vite would reload the page
+      if (resolve(file) === typesFile) return [];
       const id = getId(file);
       if (!id) return undefined;
 
@@ -198,8 +200,13 @@ if (import.meta.hot && typeof document !== "undefined") {
         return [];
       }
 
+      const importersOf = (items: ModuleNode[]) => items.flatMap((item) => [...item.importers]);
+      // Modules without an id are not imported. These are files that styles depend on:
+      // Tailwind looks for class names everywhere. They need new styles, not a reload.
+      const styles = importersOf(modules.filter((module) => !module.id));
+
       // Other code imports the file itself, so only Vite can update it
-      const importers = modules.flatMap((module) => [...module.importers]);
+      const importers = importersOf(modules.filter((module) => module.id));
       if (importers.some((module) => module.id !== RESOLVED_ID)) {
         // A page with an error overlay needs a reload anyway
         if (hasError) server.ws.send({ type: "full-reload" });
@@ -208,7 +215,7 @@ if (import.meta.hot && typeof document !== "undefined") {
       }
       hasError = false;
       server.ws.send({ type: "custom", event: UPDATE_EVENT, data: { id, messages } });
-      return [];
+      return styles;
     },
   };
 }

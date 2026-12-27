@@ -2,6 +2,12 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.2.1 (2026-12-27)
+
+### Fixed
+
+- Vite plugin: the page was reloaded after every change of messages in projects with Tailwind CSS
+
 ## 2.2.0 (2026-12-27)
 
 ### Added

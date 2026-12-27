@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { build, createLogger, createServer, type ViteDevServer } from "vite";
+import { build, createLogger, createServer, type InlineConfig, type ViteDevServer } from "vite";
 import { SwiftI18n } from "./i18n.js";
 import { swiftI18n, type SwiftI18nPluginOptions } from "./vite.js";
 
@@ -56,9 +56,10 @@ describe("development server", { timeout: 15_000 }, () => {
   const messagesOf = (type: string) =>
     send.mock.calls.map(([payload]) => payload).filter((payload) => payload?.type === type);
 
-  async function start(options?: Partial<SwiftI18nPluginOptions>) {
+  async function start(options?: Partial<SwiftI18nPluginOptions>, config?: InlineConfig) {
     server = await createServer({
       ...getConfig(options),
+      ...config,
       server: { middlewareMode: true, ws: false },
     });
     send.mockReset();
@@ -125,6 +126,33 @@ describe("development server", { timeout: 15_000 }, () => {
     await vi.waitFor(() => expect(messagesOf("full-reload")).toHaveLength(1), 5000);
     expect((await ssrLoadModule("virtual:swift-i18n")).options.supportedLangs).toContain("de");
     expect(logs.join()).toContain("de: missing: shop.title");
+  });
+
+  it("does not reload the page when styles depend on the messages, like with Tailwind", async () => {
+    // Tailwind looks for class names in all files and tells Vite to watch them
+    const scanner = {
+      postcssPlugin: "scanner",
+      Once: (_: unknown, { result }: any) => {
+        for (const path of ["locales/uk.json", "locales/en.json", "src/swift-i18n.d.ts"]) {
+          result.messages.push({ type: "dependency", plugin: "scanner", file: join(root, path) });
+        }
+      },
+    };
+    write("src/style.css", "p { color: red }");
+    await start({}, { css: { postcss: { plugins: [scanner] } } });
+    await server!.transformRequest("/src/style.css");
+
+    write("locales/uk.json", { hi: "Вітаю" });
+    await vi.waitFor(() => expect(messagesOf("custom")).toHaveLength(1), 5000);
+    await vi.waitFor(() => expect(messagesOf("update")).toHaveLength(1), 5000);
+    expect(messagesOf("update")[0].updates[0].path).toBe("/src/style.css");
+
+    // The base language also changes the file with types
+    write("locales/en.json", { hi: "Hello there" });
+    await vi.waitFor(() => expect(messagesOf("custom")).toHaveLength(2), 5000);
+    expect(read("src/swift-i18n.d.ts")).toContain("Hello there");
+    await new Promise((done) => setTimeout(done, 500));
+    expect(messagesOf("full-reload")).toEqual([]);
   });
 
   it("leaves files that the application imports itself to Vite", async () => {
