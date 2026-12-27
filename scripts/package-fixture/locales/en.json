@@ -3,7 +3,13 @@
     "hello": "Hello",
     "greeting": "Hello, {name}",
     "cart_items_one": "{count} item for {name}",
-    "cart_items_other": "{count} items for {name}"
+    "cart_items_other": "{count} items for {name}",
+    "place_ordinal_one": "{count}st in {race}",
+    "place_ordinal_two": "{count}nd in {race}",
+    "place_ordinal_few": "{count}rd in {race}",
+    "place_ordinal_other": "{count}th in {race}",
+    "added": "{name} added a photo",
+    "added@female": "{name} added her photo"
   },
   "list": ["first"]
 }

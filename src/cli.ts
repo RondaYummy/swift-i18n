@@ -1,133 +1,23 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { toIntlLocale } from "./locale.js";
-
-type Messages = Record<string, unknown>;
+import {
+  compareLocales,
+  generateTypes,
+  readLocale,
+  readLocales,
+  type Messages,
+} from "./node/locales.js";
+import { compareUsage, scanFiles } from "./node/usage.js";
 
 const HELP = `Usage:
   swift-i18n check <locales-dir> [--base en]    Compare all languages with the base one
   swift-i18n types <locale> [--out file.d.ts]   Generate types for keys and variables
+  swift-i18n usage <source...> --locales <dir>  Find missing and unused keys in the code
+      [--base en] [--keep "errors.*"]           Keys to treat as used; can be repeated
+      [--strict]                                Fail on unused keys too
 
 Locales are either files (locales/en.json) or folders with one file per
 namespace (locales/en/checkout.json). Both can be combined.`;
-
-const PLURAL_KEY = /^(.+)_(zero|one|two|few|many|other)$/;
-
-function readJson(path: string): Messages {
-  try {
-    const value: unknown = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-      return value as Messages;
-    }
-  } catch (err) {
-    throw new Error(`${path}: ${(err as Error).message}`, { cause: err });
-  }
-  throw new Error(`${path}: expected an object with messages`);
-}
-
-/** Reads `en.json` and the namespaces from `en/*.json`; `path` has no extension. */
-function readLocale(path: string): Messages {
-  const messages = existsSync(`${path}.json`) ? readJson(`${path}.json`) : {};
-  if (existsSync(path)) {
-    for (const file of readdirSync(path).filter((name) => name.endsWith(".json"))) {
-      messages[basename(file, ".json")] = readJson(join(path, file));
-    }
-  }
-  return messages;
-}
-
-function readLocales(dir: string): Map<string, Messages> {
-  const langs = new Set<string>();
-  for (const name of readdirSync(dir)) {
-    if (name.endsWith(".json")) langs.add(basename(name, ".json"));
-    else if (statSync(join(dir, name)).isDirectory()) langs.add(name);
-  }
-  return new Map([...langs].sort().map((lang) => [lang, readLocale(join(dir, lang))]));
-}
-
-function flatten(messages: object, prefix = "", result = new Map<string, unknown>()) {
-  for (const [key, value] of Object.entries(messages)) {
-    if (typeof value === "object" && value !== null) flatten(value, `${prefix}${key}.`, result);
-    else result.set(prefix + key, value);
-  }
-  return result;
-}
-
-const variables = (message: unknown) =>
-  new Set([...String(message).matchAll(/\{([^{},]+)[,}]/g)].map((match) => match[1].trim()));
-
-/** Finds problems of `messages` compared with `base`. */
-export function compareLocales(lang: string, messages: Messages, base: Messages): string[] {
-  const problems: string[] = [];
-  const expected = flatten(base);
-  const actual = flatten(messages);
-
-  // `items_one` and `items_other` make one plural message; each language has its own forms
-  const plurals = new Set<string>();
-  for (const key of expected.keys()) {
-    const name = PLURAL_KEY.exec(key)?.[1];
-    if (name && expected.has(`${name}_other`)) plurals.add(name);
-  }
-  const pluralName = (key: string) => {
-    const name = PLURAL_KEY.exec(key)?.[1];
-    return name && plurals.has(name) ? name : undefined;
-  };
-  const forms = new Intl.PluralRules(toIntlLocale(lang)).resolvedOptions().pluralCategories;
-
-  for (const name of plurals) {
-    if (actual.has(name)) continue; // the same text for every number
-    for (const form of forms) {
-      const key = `${name}_${form}`;
-      if (!actual.has(key)) problems.push(`missing plural form: ${key}`);
-    }
-  }
-  for (const key of expected.keys()) {
-    if (!pluralName(key) && !actual.has(key)) problems.push(`missing: ${key}`);
-  }
-
-  for (const [key, message] of actual) {
-    const name = pluralName(key);
-    if (!name && !expected.has(key) && !plurals.has(key)) {
-      problems.push(`unused: ${key}`);
-      continue;
-    }
-    if (message === "") {
-      problems.push(`empty: ${key}`);
-      continue;
-    }
-    const reference = expected.get(`${name ?? key}_other`) ?? expected.get(key);
-    const known = variables(reference);
-    const used = variables(message);
-    const unknown = [...used].filter((item) => !known.has(item));
-    // A plural form may leave variables out: "one item"
-    const lost = name ? [] : [...known].filter((item) => !used.has(item));
-    if (unknown.length) problems.push(`unknown variable {${unknown.join("}, {")}}: ${key}`);
-    if (lost.length) problems.push(`missing variable {${lost.join("}, {")}}: ${key}`);
-  }
-  return problems;
-}
-
-/** Generates a declaration file with literal messages, so that variables are checked too. */
-export function generateTypes(messages: Messages): string {
-  const print = (value: unknown, indent: string): string => {
-    if (Array.isArray(value)) {
-      return `[${value.map((item) => print(item, indent)).join(", ")}]`;
-    }
-    if (typeof value !== "object" || value === null) return JSON.stringify(value);
-    const lines = Object.entries(value).map(
-      ([key, item]) => `${indent}  ${JSON.stringify(key)}: ${print(item, `${indent}  `)};\n`
-    );
-    return `{\n${lines.join("")}${indent}}`;
-  };
-  return `// Generated by "swift-i18n types". Do not edit.
-import "swift-i18n";
-
-declare module "swift-i18n" {
-  interface Translations ${print(messages, "  ")}
-}
-`;
-}
 
 /** Runs a command and returns the exit code. */
 export function run(argv: string[]): number {
@@ -138,17 +28,24 @@ export function run(argv: string[]): number {
       options: {
         base: { type: "string", default: "en" },
         out: { type: "string", short: "o" },
+        locales: { type: "string" },
+        keep: { type: "string", multiple: true },
+        strict: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });
-    const [command, path] = positionals;
+    const [command, ...paths] = positionals;
 
     if (values.help) {
       console.log(HELP);
       return 0;
     }
-    if (command === "check" && path) return check(path, values.base);
-    if (command === "types" && path) return types(path, values.out);
+    if (command === "check" && paths[0]) return check(paths[0], values.base);
+    if (command === "types" && paths[0]) return types(paths[0], values.out);
+    if (command === "usage" && paths[0] && values.locales) {
+      const base = getBase(readLocales(values.locales), values.base, values.locales);
+      return usage(paths, base, values.keep, values.strict);
+    }
     console.error(HELP);
     return 2;
   } catch (err) {
@@ -157,10 +54,15 @@ export function run(argv: string[]): number {
   }
 }
 
+function getBase(locales: Map<string, Messages>, lang: string, dir: string): Messages {
+  const base = locales.get(lang);
+  if (!base) throw new Error(`No messages for the base language "${lang}" in ${dir}`);
+  return base;
+}
+
 function check(dir: string, baseLang: string): number {
   const locales = readLocales(dir);
-  const base = locales.get(baseLang);
-  if (!base) throw new Error(`No messages for the base language "${baseLang}" in ${dir}`);
+  const base = getBase(locales, baseLang, dir);
 
   let count = 0;
   for (const [lang, messages] of locales) {
@@ -182,4 +84,24 @@ function types(path: string, out?: string): number {
   if (out) writeFileSync(out, content);
   else console.log(content);
   return 0;
+}
+
+function usage(paths: string[], base: Messages, keep?: string[], strict?: boolean): number {
+  const found = scanFiles(paths);
+  const { missing, unused } = compareUsage(found, base, keep);
+  const print = (title: string, lines: string[]) => {
+    if (lines.length) console.log(`${title}\n${lines.map((line) => `    ${line}\n`).join("")}`);
+  };
+
+  print(
+    "✗ Not in translations:",
+    missing.map(({ file, line, key }) => `${file}:${line}  ${key}`)
+  );
+  print("! Not used in code:", unused);
+  print(
+    "? Cannot check, the key is known only at runtime:",
+    found.dynamic.map(({ file, line, code }) => `${file}:${line}  ${code}`)
+  );
+  if (!missing.length && !unused.length) console.log("✓ all keys are used and translated");
+  return missing.length || (strict && unused.length) ? 1 : 0;
 }

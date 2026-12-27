@@ -267,6 +267,159 @@ describe("options", () => {
   });
 });
 
+describe("ordinal", () => {
+  const forms = {
+    en: {
+      place_ordinal_one: "{count}st in {race}",
+      place_ordinal_two: "{count}nd in {race}",
+      place_ordinal_few: "{count}rd in {race}",
+      place_ordinal_other: "{count}th in {race}",
+      seat: "Seat",
+      seat_other: "Seats",
+    },
+    uk: { place_ordinal_few: "{count}-є у {race}", place_ordinal_other: "{count}-е у {race}" },
+  } as Record<string, any>;
+
+  it("selects the form for a position", async () => {
+    const i18n = create({ loader: async (lang) => forms[lang] });
+    await i18n.init();
+    const place = (count: number) => i18n.ordinal("place", count, { race: "A" });
+    expect([1, 2, 3, 4, 11, 21, 103].map(place)).toEqual(
+      ["1st", "2nd", "3rd", "4th", "11th", "21st", "103rd"].map((text) => `${text} in A`)
+    );
+    await i18n.changeLanguage("uk");
+    expect([3, 5].map(place)).toEqual(["3-є у A", "5-е у A"]);
+  });
+
+  it("does not use messages that are not positions", async () => {
+    const i18n = create({ loader: async (lang) => forms[lang] });
+    await i18n.init();
+    expect(i18n.ordinal("seat", 5)).toBe("seat");
+  });
+});
+
+describe("context", () => {
+  const variants = {
+    en: { added: "{name} added", like: "Like", photos_one: "a photo", photos_other: "photos" },
+    uk: {
+      added: "{name} додає",
+      "added@female": "{name} додала",
+      "added@male": "{name} додав",
+      photos_one: "{count} фото",
+      photos_few: "{count} фото",
+      photos_many: "{count} фото",
+      "photos@female_one": "її {count} фото",
+      "photos@female_many": "її {count} фото",
+      "photos@all": "усі фото",
+    },
+  } as Record<string, any>;
+
+  it("prefers the variant and falls back to the neutral message", async () => {
+    const onMissing = vi.fn();
+    const i18n = create({
+      lang: "uk",
+      fallbackLang: "en",
+      onMissing,
+      loader: async (lang) => variants[lang],
+    });
+    await i18n.init();
+    const added = (context?: string) => i18n.t("added", { name: "Ін" }, { context });
+    expect([added("female"), added("male"), added("other"), added("")]).toEqual([
+      "Ін додала",
+      "Ін додав",
+      "Ін додає",
+      "Ін додає",
+    ]);
+    expect(onMissing).not.toHaveBeenCalled();
+    expect(i18n.t("like", undefined, { context: "female" })).toBe("Like");
+  });
+
+  it("works with plural forms", async () => {
+    const i18n = create({ lang: "uk", loader: async (lang) => variants[lang] });
+    await i18n.init();
+    const photos = (count: number, context: string) =>
+      i18n.plural("photos", count, {}, { context });
+    expect(photos(5, "female")).toBe("її 5 фото");
+    expect(photos(3, "female")).toBe("3 фото"); // no such form for the variant
+    expect(photos(3, "all")).toBe("усі фото");
+    expect(i18n.rich("photos", {}, 1, { context: "female" })).toEqual(["її 1 фото"]);
+  });
+});
+
+describe("onMissing", () => {
+  it("reports every key once per language, even without warnings", async () => {
+    const onMissing = vi.fn();
+    const i18n = create({ lang: "uk", fallbackLang: "en", warnOnMissing: false, onMissing });
+    i18n.t("nope"); // nothing is loaded yet
+    expect(onMissing).not.toHaveBeenCalled();
+    await i18n.init();
+    for (let render = 0; render < 3; render++) {
+      i18n.t("a");
+      i18n.t("c");
+      i18n.t("nope");
+      i18n.plural("cats", 5);
+    }
+    expect(onMissing.mock.calls).toEqual([
+      [{ key: "c", lang: "uk", usedLang: "en" }],
+      [{ key: "nope", lang: "uk", usedLang: undefined }],
+      [{ key: "cats", lang: "uk", usedLang: "en" }],
+    ]);
+    expect(console.warn).not.toHaveBeenCalled();
+    await i18n.changeLanguage("en");
+    i18n.t("nope");
+    expect(onMissing).toHaveBeenLastCalledWith({ key: "nope", lang: "en", usedLang: undefined });
+  });
+
+  it("does not break rendering when it throws", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("offline");
+    const i18n = create({
+      onMissing: () => {
+        throw failure;
+      },
+    });
+    await i18n.init();
+    expect(i18n.t("nope")).toBe("nope");
+    expect(error).toHaveBeenCalledWith(failure);
+  });
+});
+
+describe("exists", () => {
+  it("checks the current language with its fallbacks, or one language", async () => {
+    const onMissing = vi.fn();
+    const i18n = create({ lang: "uk", fallbackLang: "en", onMissing });
+    await i18n.init();
+    expect(["a", "c", "nope", "a.b", "onlyEmpty"].map((key) => i18n.exists(key))).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect([i18n.exists("c", "uk"), i18n.exists("c", "en"), i18n.exists("c", "de")]).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(onMissing).not.toHaveBeenCalled();
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("setMessages", () => {
+  it("replaces messages and keeps loaded namespaces", async () => {
+    const i18n = create({ namespaces: ["shop"], namespaceLoader: async () => ({ title: "Shop" }) });
+    await i18n.init();
+    const changed = vi.fn();
+    i18n.on("messagesChanged", changed);
+    i18n.setMessages("en", { a: "new" });
+    expect([i18n.t("a"), i18n.t("b"), i18n.t("shop.title")]).toEqual(["new", "b", "Shop"]);
+    i18n.setMessages("en", { title: "Store" }, "shop");
+    expect([i18n.t("a"), i18n.t("shop.title")]).toEqual(["new", "Store"]);
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("EventEmitter", () => {
   it("supports once, off and changes during emit", () => {
     const emitter = new EventEmitter<{ x: [number] }>();

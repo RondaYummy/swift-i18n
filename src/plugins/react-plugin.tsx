@@ -11,7 +11,7 @@ import {
 } from "react";
 import { SwiftI18n } from "../i18n.js";
 import type { RichNode } from "../rich.js";
-import type { BundlesMap, Options, PluralKey, TranslationKey } from "../types/index.js";
+import type { BundlesMap, Options, OrdinalKey, PluralKey, TranslationKey } from "../types/index.js";
 
 export interface I18nApi {
   i18n: SwiftI18n;
@@ -19,6 +19,8 @@ export interface I18nApi {
   bundles: BundlesMap;
   t: SwiftI18n["t"];
   plural: SwiftI18n["plural"];
+  ordinal: SwiftI18n["ordinal"];
+  exists: SwiftI18n["exists"];
   n: SwiftI18n["n"];
   d: SwiftI18n["d"];
   currency: SwiftI18n["currency"];
@@ -35,6 +37,8 @@ function createApi(i18n: SwiftI18n): I18nApi {
     bundles: i18n.allBundles,
     t: i18n.t.bind(i18n) as SwiftI18n["t"],
     plural: i18n.plural.bind(i18n) as SwiftI18n["plural"],
+    ordinal: i18n.ordinal.bind(i18n) as SwiftI18n["ordinal"],
+    exists: i18n.exists.bind(i18n),
     n: i18n.n.bind(i18n),
     d: i18n.d.bind(i18n),
     currency: i18n.currency.bind(i18n),
@@ -76,16 +80,20 @@ export function useI18n(): I18nApi {
 }
 
 export interface TransProps {
-  keypath: TranslationKey | PluralKey;
+  keypath: TranslationKey | PluralKey | OrdinalKey;
   vars?: Record<string, any>;
   /** Selects the plural form, like `plural()`. */
   count?: number;
+  /** Selects the form for a position, like `ordinal()`. */
+  ordinal?: boolean;
+  /** Selects a variant, like the `context` option of `t()`. */
+  context?: string;
   /** An element or a render function for every tag of the message. */
   components?: Record<string, ReactElement | ((children: ReactNode) => ReactNode)>;
 }
 
 /** Renders a message with tags: `Read <link>the terms</link>`. */
-export function Trans({ keypath, vars, count, components = {} }: TransProps) {
+export function Trans({ keypath, vars, count, ordinal, context, components = {} }: TransProps) {
   const { i18n } = useI18n();
 
   const render = (nodes: RichNode[]): ReactNode =>
@@ -104,7 +112,7 @@ export function Trans({ keypath, vars, count, components = {} }: TransProps) {
         : cloneElement(component, { key: index }, children);
     });
 
-  return <>{render(i18n.rich(keypath, vars, count))}</>;
+  return <>{render(i18n.rich(keypath, vars, count, { ordinal, context }))}</>;
 }
 
 export async function createSwiftI18n(options?: Options) {

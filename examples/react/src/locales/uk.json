@@ -5,5 +5,7 @@
   "items_one": "{count} товар за {price}",
   "items_few": "{count} товари за {price}",
   "items_many": "{count} товарів за {price}",
-  "items_other": "{count} товару за {price}"
+  "items_other": "{count} товару за {price}",
+  "visit_ordinal_few": "Це ваше {count}-є відвідування",
+  "visit_ordinal_other": "Це ваше {count}-е відвідування"
 }

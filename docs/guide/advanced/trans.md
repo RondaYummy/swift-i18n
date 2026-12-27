@@ -46,3 +46,4 @@ Every tag is a slot. The slot receives the text inside the tag as the `content` 
 - Tags can be nested and self-closing: `First line<br/>second line`.
 - A tag without a component shows only its text.
 - Tags inside variables are plain text, so user input is safe here.
+- `count`, `ordinal` and `context` work like in `plural()`, [`ordinal()`](../essentials/pluralization#positions-1st-2nd-3rd) and [`t()`](../essentials/context).

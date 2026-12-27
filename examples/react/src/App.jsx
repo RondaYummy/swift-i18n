@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Trans, useI18n } from "swift-i18n/react-plugin";
 
 export default function App() {
-  const { t, plural, currency, d, lang, changeLanguage } = useI18n();
+  const { t, plural, ordinal, currency, d, lang, changeLanguage } = useI18n();
   const [count, setCount] = useState(1);
 
   return (
@@ -25,6 +25,7 @@ export default function App() {
         />{" "}
         {plural("items", count, { price: currency(count * 9.5, "EUR") })}
       </p>
+      <p>{ordinal("visit", count)}</p>
       <Trans keypath="terms" components={{ link: <a href="#terms" /> }} />
     </>
   );

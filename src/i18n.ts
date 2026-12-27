@@ -9,7 +9,10 @@ import type {
   I18nState,
   LocaleBundle,
   MessageCompiler,
+  MissingMessage,
   Options,
+  OrdinalArgs,
+  OrdinalKey,
   PluralArgs,
   PluralKey,
   TranslateArgs,
@@ -29,6 +32,14 @@ interface FoundMessage {
   message: string;
   lang: string;
   key: string;
+}
+
+/** What selects a variant of a message. */
+export interface MessageSelector {
+  count?: number;
+  /** Use the forms for "1st, 2nd, 3rd" instead of "1 item, 2 items". */
+  ordinal?: boolean;
+  context?: string;
 }
 
 function hasOwn(value: any, key: string): boolean {
@@ -55,6 +66,8 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   private warnOnMissing: boolean;
   private returnEmptyString: boolean;
   private messageCompiler?: MessageCompiler;
+  private onMissing?: Options["onMissing"];
+  private reported = new Set<string>();
   private loader?: Options["loader"];
   private namespaceLoader?: Options["namespaceLoader"];
   private namespaces: Set<string>;
@@ -79,6 +92,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     this.warnOnMissing = options.warnOnMissing ?? true;
     this.returnEmptyString = options.returnEmptyString ?? false;
     this.messageCompiler = options.messageCompiler;
+    this.onMissing = options.onMissing;
     this.namespaces = new Set([...(options.namespaces ?? []), ...(initialState?.namespaces ?? [])]);
     this.bundles = { ...initialState?.messages };
     this.currentLang =
@@ -87,6 +101,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
       (this.supportedLangs.length
         ? detectLanguage(this.supportedLangs, options.defaultLang)
         : resolveInitialLang(options.defaultLang));
+    options.onCreate?.(this);
   }
 
   get lang() {
@@ -163,6 +178,21 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
       throw err;
     }
     if (added.length) this.emit("messagesChanged");
+  }
+
+  /** Replaces the messages of a language, or of one namespace, without loading them. */
+  setMessages(lang: string, messages: LocaleBundle, namespace?: string) {
+    const bundle = this.bundles[lang] ?? {};
+    if (namespace) {
+      this.bundles[lang] = { ...bundle, [namespace]: messages };
+    } else {
+      const loaded = [...this.namespaces].filter((name) => hasOwn(bundle, name));
+      this.bundles[lang] = {
+        ...messages,
+        ...Object.fromEntries(loaded.map((name) => [name, bundle[name]])),
+      };
+    }
+    this.emit("messagesChanged");
   }
 
   private request(lang: string, refresh: boolean): Promise<void> {
@@ -269,22 +299,40 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
   t<Key extends TranslationKey>(key: Key, ...args: TranslateArgs<Key>): string {
     const [vars, options] = args as [Record<string, any>?, TranslateOptions?];
-    const found = this.lookup(key);
-    return found ? this.render(found, vars, options) : key;
+    return this.translate(key, { context: options?.context }, vars, options);
   }
 
+  /** Selects the form for a quantity: "1 item", "5 items". */
   plural<Key extends PluralKey>(key: Key, count: number, ...args: PluralArgs<Key>): string {
     const [vars, options] = args as [Record<string, any>?, TranslateOptions?];
-    const found = this.lookupPlural(key, count);
-    return found ? this.render(found, { ...vars, count }, options) : key;
+    const selector = { count, context: options?.context };
+    return this.translate(key, selector, { ...vars, count }, options);
+  }
+
+  /** Selects the form for a position: "1st", "2nd", "3rd". */
+  ordinal<Key extends OrdinalKey>(key: Key, count: number, ...args: OrdinalArgs<Key>): string {
+    const [vars, options] = args as [Record<string, any>?, TranslateOptions?];
+    const selector = { count, ordinal: true, context: options?.context };
+    return this.translate(key, selector, { ...vars, count }, options);
+  }
+
+  /** Checks whether `t()` has a message for the key, in `lang` or in the current language with its fallbacks. */
+  exists(key: string, lang?: string): boolean {
+    const langs = lang ? [lang] : this.chain(this.currentLang);
+    return langs.some((item) => this.isUsable(getPath(this.bundles[item], key)));
   }
 
   /**
    * Translates a message with tags such as `Read <link>the terms</link>` into
    * a tree, so that a UI framework can render the tags as components.
    */
-  rich(key: string, vars?: Record<string, any>, count?: number): RichNode[] {
-    const found = count === undefined ? this.lookup(key) : this.lookupPlural(key, count);
+  rich(
+    key: string,
+    vars?: Record<string, any>,
+    count?: number,
+    options?: Omit<MessageSelector, "count">
+  ): RichNode[] {
+    const found = this.lookup(key, { ...options, count });
     if (!found) return [key];
     const values = count === undefined ? vars : { ...vars, count };
     return parseRich(
@@ -307,6 +355,16 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     return formatCurrency(value, currency, this.currentLang, options);
   }
 
+  private translate(
+    key: string,
+    selector: MessageSelector,
+    vars?: Record<string, any>,
+    options?: TranslateOptions
+  ): string {
+    const found = this.lookup(key, selector);
+    return found ? this.render(found, vars, options) : key;
+  }
+
   private warn(msg: string) {
     if (this.warnOnMissing) console.warn("[swift-i18n] " + msg);
   }
@@ -315,49 +373,73 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     return typeof value === "string" && (value !== "" || this.returnEmptyString);
   }
 
-  private warnAboutFallback(key: string, lang: string) {
-    if (lang !== this.currentLang) {
-      this.warn(`Fall back to translate the keypath '${key}' with '${lang}' locale.`);
-    }
-  }
-
-  private lookup(key: string): FoundMessage | undefined {
-    for (const lang of this.chain(this.currentLang)) {
+  /** Finds the best variant in the current language, then in its fallbacks. */
+  private lookup(key: string, selector: MessageSelector = {}): FoundMessage | undefined {
+    const current = this.currentLang;
+    for (const lang of this.chain(current)) {
       const bundle = this.bundles[lang];
-      const message = getPath(bundle, key);
-      if (this.isUsable(message)) {
-        this.warnAboutFallback(key, lang);
-        return { message, lang, key };
-      }
-      if (!bundle) this.warn(`No bundle loaded for lang "${lang}"`);
-      else if (message === undefined) this.warn(`Missing key "${key}" in lang "${lang}"`);
-      else if (message === "") this.warn(`Key "${key}" is empty in lang "${lang}"`);
-      else this.warn(`Key "${key}" is not a string in lang "${lang}"`);
-    }
-    return undefined;
-  }
-
-  private lookupPlural(baseKey: string, count: number): FoundMessage | undefined {
-    // Each language has its own plural forms, so the form is selected per language
-    for (const lang of this.chain(this.currentLang)) {
-      const form = this.selectPluralForm(lang, count); // 'one', 'other', 'few', ...
-      for (const key of [`${baseKey}_${form}`, baseKey]) {
-        const message = getPath(this.bundles[lang], key);
-        if (this.isUsable(message)) {
-          this.warnAboutFallback(key, lang);
-          return { message, lang, key };
+      for (const candidate of this.variants(lang, key, selector)) {
+        const message = getPath(bundle, candidate);
+        if (!this.isUsable(message)) continue;
+        if (lang !== current) {
+          this.warn(`Fall back to translate the keypath '${candidate}' with '${lang}' locale.`);
+          this.reportMissing(key, lang);
         }
+        return { message, lang, key: candidate };
       }
+      if (selector.count === undefined) this.warnAboutMissing(key, lang);
     }
-    this.warn(`Missing plural key "${baseKey}" in lang "${this.currentLang}"`);
+    if (selector.count !== undefined) {
+      this.warn(`Missing plural key "${key}" in lang "${current}"`);
+    }
+    this.reportMissing(key);
     return undefined;
   }
 
-  private selectPluralForm(lang: string, count: number): string {
-    let rules = this.pluralRules.get(lang);
+  /** Keys to try, the most specific first: `added@female_one`, `added@female`, `added_one`, `added`. */
+  private variants(lang: string, key: string, { count, ordinal, context }: MessageSelector) {
+    const names = context ? [`${key}@${context}`, key] : [key];
+    if (count === undefined) return names;
+    // Each language has its own plural forms, so the form is selected per language
+    const form = this.selectPluralForm(lang, count, ordinal); // 'one', 'other', 'few', ...
+    return names.flatMap((name) =>
+      // "place" is not a position, so ordinals do not fall back to the plain key
+      ordinal ? [`${name}_ordinal_${form}`] : [`${name}_${form}`, name]
+    );
+  }
+
+  private warnAboutMissing(key: string, lang: string) {
+    const bundle = this.bundles[lang];
+    const message = getPath(bundle, key);
+    if (!bundle) this.warn(`No bundle loaded for lang "${lang}"`);
+    else if (message === undefined) this.warn(`Missing key "${key}" in lang "${lang}"`);
+    else if (message === "") this.warn(`Key "${key}" is empty in lang "${lang}"`);
+    else this.warn(`Key "${key}" is not a string in lang "${lang}"`);
+  }
+
+  /** Calls `onMissing` once per key and language, because components render many times. */
+  private reportMissing(key: string, usedLang?: string) {
+    const lang = this.currentLang;
+    const id = `${lang}/${key}`;
+    // Before the first load every key is missing, which is not a mistake
+    if (!this.onMissing || !this.bundles[lang] || this.reported.has(id)) return;
+    this.reported.add(id);
+    const missing: MissingMessage = { key, lang, usedLang };
+    try {
+      this.onMissing(missing);
+    } catch (err) {
+      console.error(err); // a failed report must not break rendering
+    }
+  }
+
+  private selectPluralForm(lang: string, count: number, ordinal = false): string {
+    const id = `${lang}/${ordinal}`;
+    let rules = this.pluralRules.get(id);
     if (!rules) {
-      rules = new Intl.PluralRules(toIntlLocale(lang));
-      this.pluralRules.set(lang, rules);
+      rules = new Intl.PluralRules(toIntlLocale(lang), {
+        type: ordinal ? "ordinal" : "cardinal",
+      });
+      this.pluralRules.set(id, rules);
     }
     return rules.select(count);
   }

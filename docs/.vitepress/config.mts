@@ -29,6 +29,7 @@ export default defineConfig({
         text: "Essentials",
         items: [
           { text: "Pluralization", link: "/guide/essentials/pluralization" },
+          { text: "Context", link: "/guide/essentials/context" },
           { text: "Interpolation", link: "/guide/essentials/interpolation" },
           { text: "Fallbacking", link: "/guide/essentials/fallbacking" },
           { text: "Format helpers", link: "/guide/essentials/helpers" },
@@ -41,6 +42,7 @@ export default defineConfig({
           { text: "Namespaces", link: "/guide/advanced/namespaces" },
           { text: "Components in messages", link: "/guide/advanced/trans" },
           { text: "Server-side rendering", link: "/guide/advanced/ssr" },
+          { text: "Vite plugin", link: "/guide/advanced/vite" },
           { text: "CLI", link: "/guide/advanced/cli" },
           { text: "Custom Message Format", link: "/guide/advanced/format" },
           { text: "Escape parameter option", link: "/guide/advanced/escape" },

@@ -1,6 +1,6 @@
 # Type-safe translations
 
-TypeScript can check message keys and variables. Generate the types from the base language with the [CLI](./cli):
+TypeScript can check message keys and variables. With Vite the [plugin](./vite) generates the types and keeps them up to date. Otherwise generate them from the base language with the [CLI](./cli):
 
 ```bash
 npx swift-i18n types src/locales/en.json --out src/types/swift-i18n.d.ts

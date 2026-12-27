@@ -15,7 +15,7 @@ Try it: [Vue example](https://stackblitz.com/github/RondaYummy/swift-i18n/tree/m
 
 ## Is it for you?
 
-It fits small and medium applications that load translations as JSON and care about bundle size: about 4 KB gzip together with the Vue or React plugin.
+It fits small and medium applications that load translations as JSON and care about bundle size: about 4.5 KB gzip together with the Vue or React plugin.
 
 Choose [vue-i18n](https://vue-i18n.intlify.dev/) or [i18next](https://www.i18next.com/) if you need a large ecosystem of plugins, translation-service integrations or ready-made Nuxt and Next.js modules. See the [benchmark](benchmarks/README.md) for a comparison of size and speed that you can repeat.
 
@@ -106,7 +106,8 @@ export default function App() {
 
 ## Features
 
-- [Pluralization](https://rondayummy.github.io/swift-i18n/guide/essentials/pluralization) with the rules of every language
+- [Pluralization](https://rondayummy.github.io/swift-i18n/guide/essentials/pluralization) with the rules of every language, also for "1st, 2nd, 3rd"
+- [Variants](https://rondayummy.github.io/swift-i18n/guide/essentials/context) by gender or another context
 - [Interpolation](https://rondayummy.github.io/swift-i18n/guide/essentials/interpolation) and [linked messages](https://rondayummy.github.io/swift-i18n/guide/advanced/linked)
 - [Fallback languages](https://rondayummy.github.io/swift-i18n/guide/essentials/fallbacking), several in order or different per language
 - [Formatting](https://rondayummy.github.io/swift-i18n/guide/essentials/helpers) of numbers, dates, currencies, units and lists
@@ -114,7 +115,9 @@ export default function App() {
 - [Components inside messages](https://rondayummy.github.io/swift-i18n/guide/advanced/trans) without raw HTML
 - [Namespaces](https://rondayummy.github.io/swift-i18n/guide/advanced/namespaces) to load translations in parts
 - [Server-side rendering](https://rondayummy.github.io/swift-i18n/guide/advanced/ssr) and hydration
-- [CLI](https://rondayummy.github.io/swift-i18n/guide/advanced/cli) that finds missing and unused translations
+- [Vite plugin](https://rondayummy.github.io/swift-i18n/guide/advanced/vite) that updates messages without a page reload and keeps types up to date
+- [CLI](https://rondayummy.github.io/swift-i18n/guide/advanced/cli) that finds missing translations and unused keys
+- [Reports](https://rondayummy.github.io/swift-i18n/guide/advanced/warnings) of missing translations from production
 - [Escaping](https://rondayummy.github.io/swift-i18n/guide/advanced/escape) for messages rendered as HTML
 - [Custom message format](https://rondayummy.github.io/swift-i18n/guide/advanced/format), for example ICU
 

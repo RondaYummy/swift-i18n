@@ -10,7 +10,7 @@ import {
 } from "vue";
 import { SwiftI18n } from "../i18n.js";
 import type { RichNode } from "../rich.js";
-import type { BundlesMap, Options, PluralKey, TranslationKey } from "../types/index.js";
+import type { BundlesMap, Options, OrdinalKey, PluralKey, TranslationKey } from "../types/index.js";
 
 export const I18N_SYMBOL = Symbol("SwiftI18n");
 
@@ -18,6 +18,8 @@ declare module "vue" {
   interface ComponentCustomProperties {
     $t: SwiftI18n["t"];
     $plural: SwiftI18n["plural"];
+    $ordinal: SwiftI18n["ordinal"];
+    $exists: SwiftI18n["exists"];
     $n: SwiftI18n["n"];
     $d: SwiftI18n["d"];
     $currency: SwiftI18n["currency"];
@@ -35,7 +37,10 @@ interface I18nContext {
   state: I18nReactiveState;
 }
 
-type Translators = Pick<SwiftI18n, "t" | "plural" | "n" | "d" | "currency" | "rich">;
+type Translators = Pick<
+  SwiftI18n,
+  "t" | "plural" | "ordinal" | "exists" | "n" | "d" | "currency" | "rich"
+>;
 
 /** Functions that read the reactive state, so templates re-render when translations change. */
 function createTranslators({ i18n, state }: I18nContext): Translators {
@@ -49,6 +54,8 @@ function createTranslators({ i18n, state }: I18nContext): Translators {
   return {
     t: tracked("t"),
     plural: tracked("plural"),
+    ordinal: tracked("ordinal"),
+    exists: tracked("exists"),
     n: tracked("n"),
     d: tracked("d"),
     currency: tracked("currency"),
@@ -76,10 +83,12 @@ export function createVueI18n(i18n: SwiftI18n) {
       const context: I18nContext = { i18n, state: readonly(state) };
       app.provide(I18N_SYMBOL, context);
 
-      const { t, plural, n, d, currency } = createTranslators(context);
+      const { t, plural, ordinal, exists, n, d, currency } = createTranslators(context);
       Object.assign(app.config.globalProperties, {
         $t: t,
         $plural: plural,
+        $ordinal: ordinal,
+        $exists: exists,
         $n: n,
         $d: d,
         $currency: currency,
@@ -100,13 +109,15 @@ function useContext(): I18nContext {
 export function useI18n() {
   const context = useContext();
   const { i18n, state } = context;
-  const { t, plural, n, d, currency } = createTranslators(context);
+  const { t, plural, ordinal, exists, n, d, currency } = createTranslators(context);
 
   return {
     i18n,
     lang: computed(() => state.lang),
     t,
     plural,
+    ordinal,
+    exists,
     n,
     d,
     currency,
@@ -122,10 +133,14 @@ export function useI18n() {
 export const Trans = /*#__PURE__*/ defineComponent({
   name: "Trans",
   props: {
-    keypath: { type: String as PropType<TranslationKey | PluralKey>, required: true },
+    keypath: { type: String as PropType<TranslationKey | PluralKey | OrdinalKey>, required: true },
     vars: Object as PropType<Record<string, any>>,
     /** Selects the plural form, like `plural()`. */
     count: Number,
+    /** Selects the form for a position, like `ordinal()`. */
+    ordinal: Boolean,
+    /** Selects a variant, like the `context` option of `t()`. */
+    context: String,
   },
   setup(props, { slots }) {
     const { rich } = createTranslators(useContext());
@@ -137,7 +152,10 @@ export const Trans = /*#__PURE__*/ defineComponent({
         return slot ? slot({ content: () => render(node.children) }) : render(node.children);
       });
 
-    return () => render(rich(props.keypath, props.vars, props.count));
+    return () => {
+      const { keypath, vars, count, ordinal, context } = props;
+      return render(rich(keypath, vars, count, { ordinal, context }));
+    };
   },
 });
 

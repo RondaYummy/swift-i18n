@@ -33,3 +33,24 @@ plural('common.items', 5); // "5 items" | "5 речей"
 ```
 
 If the form is missing, the key without a form (`common.items`) is used, and then the [fallback language](./fallbacking) with its own rules. The [CLI](../advanced/cli) finds missing forms.
+
+## Positions: 1st, 2nd, 3rd
+
+Positions have their own rules in many languages. Add `_ordinal` before the form and use `ordinal()`:
+
+```json
+{
+  "place_ordinal_one": "{count}st place",
+  "place_ordinal_two": "{count}nd place",
+  "place_ordinal_few": "{count}rd place",
+  "place_ordinal_other": "{count}th place"
+}
+```
+
+```js
+ordinal('place', 1); // "1st place"
+ordinal('place', 22); // "22nd place"
+ordinal('place', 11); // "11th place"
+```
+
+Ukrainian needs `_few` (3-є) and `_other` (5-е), German only `_other`. Vue templates can also use `$ordinal`, and `<Trans>` has the `ordinal` property.

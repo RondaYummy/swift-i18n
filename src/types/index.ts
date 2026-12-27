@@ -21,8 +21,13 @@ export type NestedKeyOf<T, Depth extends number = 5> = [Depth] extends [never]
 
 type IsUntyped = [keyof Translations] extends [never] ? true : false;
 
-/** Any string until `Translations` is augmented. */
-export type TranslationKey = IsUntyped extends true ? string : NestedKeyOf<Translations>;
+/**
+ * Any string until `Translations` is augmented. Variants such as `added@female`
+ * are selected with the `context` option and are not keys themselves.
+ */
+export type TranslationKey = IsUntyped extends true
+  ? string
+  : Exclude<NestedKeyOf<Translations>, `${string}@${string}`>;
 
 export type PluralForm = "zero" | "one" | "two" | "few" | "many" | "other";
 
@@ -41,7 +46,14 @@ type StripPluralForm<K> = K extends `${infer Base}_zero`
             : K;
 
 /** Keys for `plural()`: `common.items` for `common.items_one` and `common.items_other`. */
-export type PluralKey = IsUntyped extends true ? string : StripPluralForm<TranslationKey>;
+export type PluralKey = IsUntyped extends true
+  ? string
+  : Exclude<StripPluralForm<TranslationKey>, `${string}_ordinal`>;
+
+type StripOrdinalForm<K> = K extends `${infer Base}_ordinal_${PluralForm}` ? Base : never;
+
+/** Keys for `ordinal()`: `place` for `place_ordinal_one` and `place_ordinal_other`. */
+export type OrdinalKey = IsUntyped extends true ? string : StripOrdinalForm<TranslationKey>;
 
 type MessageAt<T, Path> = Path extends `${infer Head}.${infer Rest}`
   ? Head extends keyof T
@@ -71,6 +83,8 @@ type VariableNames<Message> = [Message] extends [never]
 
 export interface TranslateOptions {
   escapeParameter?: boolean;
+  /** Selects a variant: `female` prefers `added@female` to `added`. */
+  context?: string;
 }
 
 type Args<Names extends string> = [Names] extends [never]
@@ -84,6 +98,10 @@ export type PluralArgs<Key extends string> = Args<
     VariableNames<MessageAt<Translations, Key> | MessageAt<Translations, `${Key}_${PluralForm}`>>,
     "count"
   >
+>;
+
+export type OrdinalArgs<Key extends string> = Args<
+  Exclude<VariableNames<MessageAt<Translations, `${Key}_ordinal_${PluralForm}`>>, "count">
 >;
 
 export type TranslationSchema = {
@@ -106,6 +124,14 @@ export interface I18nState {
   namespaces: string[];
 }
 
+export interface MissingMessage {
+  key: string;
+  /** The current language, which has no message for the key. */
+  lang: string;
+  /** The fallback language that was used, or `undefined` if the key itself is shown. */
+  usedLang?: string;
+}
+
 export interface Options {
   defaultLang: string;
   /** Sets the language explicitly, without detecting it. Use it for server-side rendering. */
@@ -114,6 +140,8 @@ export interface Options {
   supportedLangs?: string[];
   escapeParameter?: boolean;
   warnOnMissing?: boolean;
+  /** Called once for every key that is missing in the current language, for example to report it. */
+  onMissing?: (missing: MissingMessage) => void;
   /** Return `""` for empty translations instead of treating them as missing. Default: `false`. */
   returnEmptyString?: boolean;
   loader?: (lang: string) => Promise<LocaleBundle>;
@@ -124,6 +152,8 @@ export interface Options {
   /** The result of `getState()` from the server. */
   initialState?: I18nState;
   messageCompiler?: MessageCompiler;
+  /** @internal Connects the instance to the development server, see `swift-i18n/vite`. */
+  onCreate?: (i18n: SwiftI18n) => void;
 }
 
 export type MessageContext = {

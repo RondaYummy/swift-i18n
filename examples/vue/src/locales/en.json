@@ -3,5 +3,9 @@
   "greeting": "Hello, {name}!",
   "terms": "Read the <link>terms of use</link>",
   "items_one": "{count} item for {price}",
-  "items_other": "{count} items for {price}"
+  "items_other": "{count} items for {price}",
+  "visit_ordinal_one": "This is your {count}st visit",
+  "visit_ordinal_two": "This is your {count}nd visit",
+  "visit_ordinal_few": "This is your {count}rd visit",
+  "visit_ordinal_other": "This is your {count}th visit"
 }

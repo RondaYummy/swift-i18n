@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { compareLocales, generateTypes, run } from "./cli.js";
+import { run } from "./cli.js";
+import { compareLocales, generateTypes } from "./node/locales.js";
 
 const base = {
   hi: "Hello, {name}",
@@ -42,6 +43,44 @@ describe("compareLocales", () => {
       "unknown variable {nme}: hi",
       "unused: nested.extra",
     ]);
+  });
+});
+
+describe("ordinals and variants", () => {
+  const messages = {
+    place_ordinal_one: "{count}st",
+    place_ordinal_two: "{count}nd",
+    place_ordinal_few: "{count}rd",
+    place_ordinal_other: "{count}th",
+    added: "{name} added",
+    photos_one: "{count} photo",
+    photos_other: "{count} photos",
+  };
+
+  it("checks ordinal forms by the rules of the language", () => {
+    expect(compareLocales("en", messages, messages)).toEqual([]);
+    const de = { ...messages, place_ordinal_one: undefined };
+    expect(compareLocales("de", { ...messages, added: "{name}" }, messages)).toEqual([]);
+    expect(compareLocales("en", JSON.parse(JSON.stringify(de)), messages)).toEqual([
+      "missing plural form: place_ordinal_one",
+    ]);
+  });
+
+  it("allows variants that the base language does not have", () => {
+    const variants = {
+      ...messages,
+      "added@female": "{name} added her",
+      "added@male": "{nme} added his",
+      "photos@female_one": "her photo",
+      "nope@female": "x",
+    };
+    expect(compareLocales("en", variants, messages)).toEqual([
+      "missing plural form: photos@female_other",
+      "unknown variable {nme}: added@male",
+      "missing variable {name}: added@male",
+      "unused: nope@female",
+    ]);
+    expect(compareLocales("en", messages, { ...messages, "added@female": "{name}" })).toEqual([]);
   });
 });
 
@@ -90,6 +129,29 @@ describe("run", () => {
     write("en.json", { hi: "Hi" });
     expect(run(["types", join(dir, "en.json")])).toBe(0);
     expect(output).toEqual([generateTypes({ hi: "Hi" })]);
+  });
+
+  it("finds missing and unused keys in the code", () => {
+    write("en.json", { title: "Hi", old: "Old", errors: { e404: "Not found" } });
+    mkdirSync(join(dir, "src/node_modules"), { recursive: true });
+    write("src/a.ts", 't("title");\nt("titel");\nt(code);');
+    write("src/a.test.ts", 't("only in tests")');
+    write("src/node_modules/b.js", 't("only in packages")');
+    const src = join(dir, "src");
+
+    expect(run(["usage", src, "--locales", dir])).toBe(1);
+    const text = output.join("\n");
+    expect(text).toMatch(/Not in translations:\n {4}\S*src\/a\.ts:2 {2}titel\n/);
+    expect(text).toContain("Not used in code:\n    old\n    errors.e404\n");
+    expect(text).toMatch(/a\.ts:3 {2}t\(code\);/);
+    expect(text).not.toContain("only in");
+
+    write("src/a.ts", 't("title")');
+    expect(run(["usage", src, "--locales", dir])).toBe(0);
+    expect(run(["usage", src, "--locales", dir, "--strict"])).toBe(1);
+    const keep = ["--keep", "errors.*", "--keep", "old"];
+    expect(run(["usage", src, "--locales", dir, "--strict", ...keep])).toBe(0);
+    expect(run(["usage", src])).toBe(2);
   });
 
   it("explains errors", () => {

@@ -2,6 +2,18 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.1.0 (2026-12-27)
+
+### Added
+
+- [Vite plugin](https://rondayummy.github.io/swift-i18n/guide/advanced/vite): updates messages without a page reload, generates types and reports missing translations
+- `swift-i18n usage`: finds missing and unused keys in the code
+- `ordinal()` for "1st, 2nd, 3rd"
+- Variants of a message by gender or another context: `added@female`
+- `onMissing` to report missing translations
+- `exists()` to check a key
+- `setMessages()` to replace messages
+
 ## 2.0.0 (2026-12-27)
 
 See the [migration guide](https://rondayummy.github.io/swift-i18n/guide/migration).

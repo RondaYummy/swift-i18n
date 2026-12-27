@@ -27,7 +27,9 @@ const node = (...args) => execFileSync(process.execPath, args, { cwd: dir, stdio
 const cli = join("node_modules", "swift-i18n", bin["swift-i18n"]);
 node("import.js");
 node(cli, "check", "locales");
-node(cli, "types", "locales/en.json", "--out", "swift-i18n.d.ts");
+node(cli, "usage", "app.jsx", "--locales", "locales", "--strict");
+// The plugin writes the types with the reference to "virtual:swift-i18n"
+node("write-types.js");
 for (const [module, moduleResolution] of [
   ["esnext", "bundler"],
   ["nodenext", "nodenext"],
@@ -35,7 +37,7 @@ for (const [module, moduleResolution] of [
   const compilerOptions = { module, moduleResolution, target: "es2022", jsx: "react-jsx" };
   const config = {
     compilerOptions: { ...compilerOptions, strict: true, noEmit: true, types: [] },
-    files: ["swift-i18n.d.ts", "types.tsx"],
+    files: ["swift-i18n.d.ts", "types.tsx", "vite.config.ts"],
   };
   writeFileSync(join(dir, "tsconfig.json"), JSON.stringify(config));
   node(join("..", "node_modules", "typescript", "bin", "tsc"), "-p", ".");
