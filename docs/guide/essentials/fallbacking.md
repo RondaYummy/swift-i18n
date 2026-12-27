@@ -27,6 +27,40 @@ const i18n = await createSwiftI18n({
 });
 ```
 
+## Several languages
+
+Pass a list to try languages in order:
+
+```ts
+fallbackLang: ['uk', 'en']
+```
+
+Or choose the fallbacks per language. `default` is used for all the others:
+
+```ts
+fallbackLang: {
+  'uk-UA': ['uk', 'en'],
+  'pt-BR': ['pt', 'en'],
+  default: 'en',
+}
+```
+
+The fallback languages are loaded together with the current one.
+
+## Empty translations
+
+An empty message (`""`) counts as missing: the fallback language is used, and then the key. To show empty messages as they are, enable `returnEmptyString`:
+
+```ts
+const i18n = await createSwiftI18n({
+  defaultLang: 'en',
+  returnEmptyString: true,
+  loader,
+});
+```
+
+## Warnings
+
 By default, falling back to fallback generates two console warnings:
 
 ```ts

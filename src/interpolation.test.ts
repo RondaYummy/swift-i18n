@@ -132,8 +132,10 @@ describe("escapeParameter", () => {
   it("also protects messages built by a custom compiler", async () => {
     const i18n = await create({
       escapeParameter: true,
-      messageCompiler: (message) => ({ values }) =>
-        String(message).replace("{x}", () => String(values!.x)),
+      messageCompiler:
+        (message) =>
+        ({ values }) =>
+          String(message).replace("{x}", () => String(values!.x)),
     });
     expect(i18n.t("bold", { x: ["<i>"] })).toBe("<b>&lt;i&gt;</b>");
     expect(i18n.t("link", { x: "javascript:alert(1)" })).toBe('<a class="btn">go</a>');

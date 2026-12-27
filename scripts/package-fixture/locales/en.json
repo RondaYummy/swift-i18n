@@ -1,0 +1,9 @@
+{
+  "common": {
+    "hello": "Hello",
+    "greeting": "Hello, {name}",
+    "cart_items_one": "{count} item for {name}",
+    "cart_items_other": "{count} items for {name}"
+  },
+  "list": ["first"]
+}

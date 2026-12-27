@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: "Swift I18n"
-  text: "Fast & Lightweight swift-i18n Library"
-  tagline: Uses native Intl APIs and modern features for blazing performance, dynamic locale loading, and type-safe keys.
+  text: "Small type-safe i18n for Vue 3 and React"
+  tagline: About 4 KB gzip, no runtime dependencies, plural rules and formats from the native Intl APIs.
   image:
     src: /swift-i18n-logo.png
     alt: Swift I18n
@@ -17,14 +17,13 @@ hero:
       link: https://github.com/RondaYummy/swift-i18n
 
 features:
-  - icon: 🚀
-    title: Blazing Fast
-    details: Uses native Intl API for extremely fast performance without extra dependencies.
+  - icon: 🪶
+    title: Small
+    details: About 4 KB gzip with the Vue or React plugin and no runtime dependencies.
   - icon: 🧩
-    title: Type-Safe Keys
-    details: Full TypeScript support with autocomplete and type-safe translation keys.
+    title: Type-safe
+    details: Keys and variables are checked by TypeScript with types generated from your JSON.
   - icon: 🎳
-    title: Dynamic Locale Loading
-    details: Load and cache locales on demand for minimal bundle size and easy scalability
+    title: Loads on demand
+    details: Languages and namespaces are loaded when they are needed and cached.
 ---
-

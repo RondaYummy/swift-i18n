@@ -1,26 +1,93 @@
-import { SwiftI18n } from "../i18n.js";
+import type { SwiftI18n } from "../i18n.js";
+
+/** Augment this interface with your messages to get type-safe keys and variables. */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface Translations {}
 
 type Prev = [never, 0, 1, 2, 3, 4, 5];
 
-export type NestedKeyOf<ObjectType extends object, Depth extends number = 5> = [
-  Depth
-] extends [never]
+/** Paths to all messages of a (nested) object: `common.hello`. */
+export type NestedKeyOf<T, Depth extends number = 5> = [Depth] extends [never]
   ? never
   : {
-      [Key in keyof ObjectType & string]: ObjectType[Key] extends object
-        ? `${Key}` | `${Key}.${NestedKeyOf<ObjectType[Key], Prev[Depth]>}`
-        : `${Key}`;
-    }[keyof ObjectType & string];
+      [K in keyof T & string]: T[K] extends string
+        ? K
+        : T[K] extends readonly unknown[]
+          ? `${K}.${number}`
+          : T[K] extends object
+            ? `${K}.${NestedKeyOf<T[K], Prev[Depth]>}`
+            : never;
+    }[keyof T & string];
 
-export interface Translations {}
+type IsUntyped = [keyof Translations] extends [never] ? true : false;
 
-// Keys are calculated from the merged interface; until the user adds their keys, this will be `never`.
-export type TranslationKey = NestedKeyOf<Translations> extends never
-  ? string
-  : NestedKeyOf<Translations>;
+/** Any string until `Translations` is augmented. */
+export type TranslationKey = IsUntyped extends true ? string : NestedKeyOf<Translations>;
+
+export type PluralForm = "zero" | "one" | "two" | "few" | "many" | "other";
+
+type StripPluralForm<K> = K extends `${infer Base}_zero`
+  ? Base
+  : K extends `${infer Base}_one`
+    ? Base
+    : K extends `${infer Base}_two`
+      ? Base
+      : K extends `${infer Base}_few`
+        ? Base
+        : K extends `${infer Base}_many`
+          ? Base
+          : K extends `${infer Base}_other`
+            ? Base
+            : K;
+
+/** Keys for `plural()`: `common.items` for `common.items_one` and `common.items_other`. */
+export type PluralKey = IsUntyped extends true ? string : StripPluralForm<TranslationKey>;
+
+type MessageAt<T, Path> = Path extends `${infer Head}.${infer Rest}`
+  ? Head extends keyof T
+    ? MessageAt<T[Head], Rest>
+    : never
+  : Path extends keyof T
+    ? T[Path]
+    : never;
+
+type Placeholders<Message> = Message extends `${string}{${infer Name}}${infer Rest}`
+  ? Name | Placeholders<Rest>
+  : never;
+
+/**
+ * Names of the variables in a message, or `never` if they are not known: the
+ * message is typed as `string`, links to another message or uses the ICU format.
+ */
+type VariableNames<Message> = [Message] extends [never]
+  ? never
+  : string extends Message
+    ? never
+    : [Extract<Message, `${string}@:${string}`>] extends [never]
+      ? [Extract<Placeholders<Message>, `${string},${string}`>] extends [never]
+        ? Placeholders<Message>
+        : never
+      : never;
+
+export interface TranslateOptions {
+  escapeParameter?: boolean;
+}
+
+type Args<Names extends string> = [Names] extends [never]
+  ? [vars?: Record<string, any>, options?: TranslateOptions]
+  : [vars: { [Name in Names]: any } & Record<string, any>, options?: TranslateOptions];
+
+export type TranslateArgs<Key> = Args<VariableNames<MessageAt<Translations, Key>>>;
+
+export type PluralArgs<Key extends string> = Args<
+  Exclude<
+    VariableNames<MessageAt<Translations, Key> | MessageAt<Translations, `${Key}_${PluralForm}`>>,
+    "count"
+  >
+>;
 
 export type TranslationSchema = {
-  [key: string]: string | TranslationSchema;
+  [key: string]: string | string[] | TranslationSchema;
 };
 
 export type LocaleBundle = TranslationSchema;
@@ -29,13 +96,33 @@ export type BundlesMap = Record<string, LocaleBundle>;
 
 export type I18n = SwiftI18n;
 
+/** One language, several in order of preference, or a list per language with an optional `default`. */
+export type FallbackLang = string | string[] | Record<string, string | string[]>;
+
+/** Everything a browser needs to continue from a server-rendered page. */
+export interface I18nState {
+  lang: string;
+  messages: BundlesMap;
+  namespaces: string[];
+}
+
 export interface Options {
   defaultLang: string;
-  fallbackLang?: string;
+  /** Sets the language explicitly, without detecting it. Use it for server-side rendering. */
+  lang?: string;
+  fallbackLang?: FallbackLang;
   supportedLangs?: string[];
   escapeParameter?: boolean;
   warnOnMissing?: boolean;
+  /** Return `""` for empty translations instead of treating them as missing. Default: `false`. */
+  returnEmptyString?: boolean;
   loader?: (lang: string) => Promise<LocaleBundle>;
+  /** Loads a part of the messages; `checkout` becomes available as `t("checkout.key")`. */
+  namespaceLoader?: (lang: string, namespace: string) => Promise<LocaleBundle>;
+  /** Namespaces to load together with the first language. */
+  namespaces?: string[];
+  /** The result of `getState()` from the server. */
+  initialState?: I18nState;
   messageCompiler?: MessageCompiler;
 }
 

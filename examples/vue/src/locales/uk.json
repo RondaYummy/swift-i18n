@@ -1,0 +1,9 @@
+{
+  "title": "Крамниця",
+  "greeting": "Привіт, {name}!",
+  "terms": "Прочитайте <link>умови використання</link>",
+  "items_one": "{count} товар за {price}",
+  "items_few": "{count} товари за {price}",
+  "items_many": "{count} товарів за {price}",
+  "items_other": "{count} товару за {price}"
+}

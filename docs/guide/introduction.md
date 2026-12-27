@@ -13,19 +13,20 @@ const members = [
 ]
 </script>
 
-# What is Vue I18n?
+# What is Swift I18n?
 
-Blazing-fast, dependency-free i18n library for `Vue 3`, `React` and modern `JS/TS apps`.
-Uses native `Intl APIs` and modern features for blazing performance, dynamic locale loading, and `type-safe` keys.
+A small i18n library for Vue 3, React and plain JavaScript: type-safe keys and variables, plural rules and formats from the native `Intl` APIs, no runtime dependencies.
 
-# Why choose swift-i18n?
+## When to choose it
 
-- **Higher speed** — no unnecessary dependencies, works on pure `Intl API`.
-- **Minimal size** — lightweight and compact code.
-- **TypeScript support** — `type-safe` translation keys and autocomplete.
-- **Dynamic loading and caching** — convenient for working with large projects.
-- **Easy integration** — `React` plugin and `Vue 3` plugin with provide/inject and hooks
-- **Full support** — For `plural` and `formatting` — `numbers`, `dates`, `currencies`, `units`.
+It fits small and medium applications that load translations as JSON and care about bundle size: about 4 KB gzip together with the Vue or React plugin.
+
+Choose [vue-i18n](https://vue-i18n.intlify.dev/) or [i18next](https://www.i18next.com/) if you need a large ecosystem of plugins, translation-service integrations or ready-made Nuxt and Next.js modules. The [benchmark](https://github.com/RondaYummy/swift-i18n/tree/main/benchmarks) compares size and speed, and you can repeat it.
+
+## Try it online
+
+- [Vue example](https://stackblitz.com/github/RondaYummy/swift-i18n/tree/main/examples/vue)
+- [React example](https://stackblitz.com/github/RondaYummy/swift-i18n/tree/main/examples/react)
 
 Go to [Installation](./installation)
 

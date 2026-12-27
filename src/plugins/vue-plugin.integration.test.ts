@@ -1,12 +1,23 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createApp, defineComponent, h, nextTick, type App } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp, createSSRApp, defineComponent, h, nextTick, type App } from "vue";
+import { renderToString } from "vue/server-renderer";
 import { SwiftI18n } from "../i18n.js";
-import { createSwiftI18n, createVueI18n, useI18n } from "./vue-plugin.js";
+import { createSwiftI18n, createVueI18n, Trans, useI18n } from "./vue-plugin.js";
 
 // Real Vue, no mocks: these tests check what the user sees in the DOM.
 const messages: Record<string, any> = {
-  en: { hi: "Hello", items_one: "{count} item", items_other: "{count} items" },
-  uk: { hi: "Привіт", items_one: "{count} річ", items_many: "{count} речей" },
+  en: {
+    hi: "Hello",
+    items_one: "{count} item",
+    items_other: "{count} items",
+    terms: "Read <link>the <b>terms</b></link>, {name}",
+  },
+  uk: {
+    hi: "Привіт",
+    items_one: "{count} річ",
+    items_many: "{count} речей",
+    terms: "Читайте <link>умови</link>, {name}",
+  },
 };
 const options = {
   defaultLang: "en",
@@ -65,5 +76,65 @@ describe("Vue plugin in a real app", () => {
     await i18n.init();
     await nextTick();
     expect(el.textContent).toBe("Hello");
+  });
+
+  it("updates formatted values and namespaces", async () => {
+    const i18n = new SwiftI18n({
+      ...options,
+      warnOnMissing: false,
+      namespaceLoader: async (lang, name) => ({ title: `${name} ${lang}` }),
+    });
+    await i18n.init();
+    app = createApp(() => {
+      const { t, n } = useI18n();
+      return h("p", `${n(1.5)} ${t("shop.title")}`);
+    });
+    app.use(createVueI18n(i18n)).mount(el);
+    expect(el.textContent).toBe("1.5 shop.title");
+
+    await i18n.loadNamespace("shop");
+    await nextTick();
+    expect(el.textContent).toBe("1.5 shop en");
+
+    await i18n.changeLanguage("uk");
+    await nextTick();
+    expect(el.textContent).toBe("1,5 shop uk");
+  });
+
+  it("renders tags of a message as slots", async () => {
+    const plugin = await createSwiftI18n(options);
+    app = createApp(() =>
+      h(
+        Trans,
+        { keypath: "terms", vars: { name: "<b>Al</b>" } },
+        { link: ({ content }: any) => h("a", { href: "/terms" }, h(content)) }
+      )
+    );
+    app.use(plugin).mount(el);
+    const html = () => el.innerHTML.replace(/<!--.*?-->/g, "");
+    expect(html()).toBe('Read <a href="/terms">the terms</a>, &lt;b&gt;Al&lt;/b&gt;');
+
+    await plugin.i18n.changeLanguage("uk");
+    await nextTick();
+    expect(html()).toBe('Читайте <a href="/terms">умови</a>, &lt;b&gt;Al&lt;/b&gt;');
+  });
+
+  it("hydrates server markup without differences", async () => {
+    const create = (i18n: SwiftI18n) =>
+      createSSRApp(() => h("p", useI18n().t("hi"))).use(createVueI18n(i18n));
+    const server = new SwiftI18n({ ...options, lang: "uk" });
+    await server.init();
+    el.innerHTML = await renderToString(create(server));
+    expect(el.textContent).toBe("Привіт");
+
+    // The cookie says "en", but the browser must continue with the language of the page
+    const warn = vi.spyOn(console, "warn");
+    const error = vi.spyOn(console, "error");
+    app = create(new SwiftI18n({ ...options, initialState: server.getState() }));
+    app.mount(el);
+    expect(el.textContent).toBe("Привіт");
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });

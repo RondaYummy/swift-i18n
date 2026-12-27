@@ -69,19 +69,17 @@ export const messageCompiler: MessageCompiler = (
 
 ## Message compiler registration
 
-After implementing message compiler, set the `messageCompiler` option of `createSwiftI18n` as follows, and you can use your message format for the `messages` option:
+After implementing message compiler, set the `messageCompiler` option as follows (the React plugin takes the same options):
 
 ```ts
-import { createSwiftI18n } from "swift-i18n";
+import { createSwiftI18n } from "swift-i18n/vue-plugin";
 import { messageCompiler } from "./compilation";
 
-const i18n = createSwiftI18n({
-  locale: "en",
+const i18n = await createSwiftI18n({
+  defaultLang: "en",
+  loader,
   messageCompiler,
 });
-
-// the below your something to do ...
-// ...
 ```
 
 Example in the translation file:
@@ -97,7 +95,7 @@ Example in the translation file:
 Example of use and substitution in a template:
 
 ```html
-<h1>{{ t('common.Hello', { name: "John", count: 5 }) }}</h1>
+<h1>{{ t('common.hello', { name: "John", count: 5 }) }}</h1>
 ```
 
 Result obtained:
@@ -107,8 +105,8 @@ Hello John, you have 5 messages
 
 ```
 
-## Reference
+## Notes
 
-:::info
-You can get the code for the tutorial below on [examples/message-format](https://github.com/intlify/vue-i18n/tree/master/examples/message-format).
-:::
+- The compiler is called only when variables are passed.
+- `locale` is the language of the message. It differs from the current language when a fallback is used.
+- For [components in messages](./trans) create `IntlMessageFormat` with `ignoreTag: true`, so that it leaves the tags to swift-i18n.

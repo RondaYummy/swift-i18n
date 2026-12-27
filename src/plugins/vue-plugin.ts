@@ -1,83 +1,145 @@
-import { reactive, readonly, inject, App, computed } from "vue";
+import {
+  computed,
+  defineComponent,
+  inject,
+  reactive,
+  readonly,
+  type App,
+  type PropType,
+  type VNodeChild,
+} from "vue";
 import { SwiftI18n } from "../i18n.js";
-import { Options } from "../types/index.js";
+import type { RichNode } from "../rich.js";
+import type { BundlesMap, Options, PluralKey, TranslationKey } from "../types/index.js";
 
 export const I18N_SYMBOL = Symbol("SwiftI18n");
 
-declare module "@vue/runtime-core" {
+declare module "vue" {
   interface ComponentCustomProperties {
     $t: SwiftI18n["t"];
     $plural: SwiftI18n["plural"];
+    $n: SwiftI18n["n"];
+    $d: SwiftI18n["d"];
+    $currency: SwiftI18n["currency"];
     $changeLanguage: SwiftI18n["changeLanguage"];
   }
 }
 
-interface I18nState {
-  lang: string;
-  bundles: any;
+interface I18nReactiveState {
+  readonly lang: string;
+  readonly bundles: any;
 }
 
-/** `t` and `plural` that read the reactive state, so templates re-render on language change. */
-function createTranslators(i18n: SwiftI18n, state: I18nState) {
-  const track = () => {
-    void state.lang;
-    void state.bundles;
-  };
+interface I18nContext {
+  i18n: SwiftI18n;
+  state: I18nReactiveState;
+}
 
-  const t: SwiftI18n["t"] = (key, vars, options) => {
-    track();
-    return i18n.t(key, vars, options);
-  };
-  const plural: SwiftI18n["plural"] = (baseKey, count, vars) => {
-    track();
-    return i18n.plural(baseKey, count, vars);
-  };
+type Translators = Pick<SwiftI18n, "t" | "plural" | "n" | "d" | "currency" | "rich">;
 
-  return { t, plural };
+/** Functions that read the reactive state, so templates re-render when translations change. */
+function createTranslators({ i18n, state }: I18nContext): Translators {
+  const tracked = <Name extends keyof Translators>(name: Name) =>
+    ((...args: unknown[]) => {
+      void state.lang;
+      void state.bundles;
+      return (i18n[name] as (...args: unknown[]) => unknown)(...args);
+    }) as Translators[Name];
+
+  return {
+    t: tracked("t"),
+    plural: tracked("plural"),
+    n: tracked("n"),
+    d: tracked("d"),
+    currency: tracked("currency"),
+    rich: tracked("rich"),
+  };
 }
 
 export function createVueI18n(i18n: SwiftI18n) {
-  const state = reactive({
+  const state = reactive<{ lang: string; bundles: BundlesMap }>({
     lang: i18n.lang,
     bundles: i18n.allBundles,
   });
 
-  i18n.on("languageChanged", (newLang: string) => {
-    state.lang = newLang;
-    // A new object, so that reloading the current language also triggers an update
+  const update = () => {
+    state.lang = i18n.lang;
+    // A new object, so that new messages of the same language also trigger an update
     state.bundles = { ...i18n.allBundles };
-  });
+  };
+  i18n.on("languageChanged", update);
+  i18n.on("messagesChanged", update);
 
   return {
+    i18n,
     install(app: App) {
-      app.provide(I18N_SYMBOL, { i18n, state: readonly(state) });
+      const context: I18nContext = { i18n, state: readonly(state) };
+      app.provide(I18N_SYMBOL, context);
 
-      // Add to global properties ($t etc.)
-      const { t, plural } = createTranslators(i18n, state);
-      app.config.globalProperties.$t = t;
-      app.config.globalProperties.$plural = plural;
-      app.config.globalProperties.$changeLanguage =
-        i18n.changeLanguage.bind(i18n);
+      const { t, plural, n, d, currency } = createTranslators(context);
+      Object.assign(app.config.globalProperties, {
+        $t: t,
+        $plural: plural,
+        $n: n,
+        $d: d,
+        $currency: currency,
+        $changeLanguage: i18n.changeLanguage.bind(i18n),
+      });
     },
   };
 }
 
-export function useI18n() {
-  const ctx = inject<{
-    i18n: SwiftI18n;
-    state: I18nState;
-  }>(I18N_SYMBOL);
-  if (!ctx)
+function useContext(): I18nContext {
+  const context = inject<I18nContext>(I18N_SYMBOL);
+  if (!context) {
     throw new Error("useI18n must be used within Vue app with createVueI18n");
+  }
+  return context;
+}
 
-  const lang = computed(() => ctx.state.lang);
+export function useI18n() {
+  const context = useContext();
+  const { i18n, state } = context;
+  const { t, plural, n, d, currency } = createTranslators(context);
 
   return {
-    lang,
-    ...createTranslators(ctx.i18n, ctx.state),
-    changeLanguage: ctx.i18n.changeLanguage.bind(ctx.i18n),
+    i18n,
+    lang: computed(() => state.lang),
+    t,
+    plural,
+    n,
+    d,
+    currency,
+    changeLanguage: ((lang) => i18n.changeLanguage(lang)) as SwiftI18n["changeLanguage"],
+    loadNamespace: ((...names) => i18n.loadNamespace(...names)) as SwiftI18n["loadNamespace"],
   };
 }
+
+/**
+ * Renders a message with tags: `Read <link>the terms</link>`. Every tag is a slot
+ * that receives the text inside the tag as the `content` component.
+ */
+export const Trans = /*#__PURE__*/ defineComponent({
+  name: "Trans",
+  props: {
+    keypath: { type: String as PropType<TranslationKey | PluralKey>, required: true },
+    vars: Object as PropType<Record<string, any>>,
+    /** Selects the plural form, like `plural()`. */
+    count: Number,
+  },
+  setup(props, { slots }) {
+    const { rich } = createTranslators(useContext());
+
+    const render = (nodes: RichNode[]): VNodeChild[] =>
+      nodes.map((node) => {
+        if (typeof node === "string") return node;
+        const slot = slots[node.tag];
+        return slot ? slot({ content: () => render(node.children) }) : render(node.children);
+      });
+
+    return () => render(rich(props.keypath, props.vars, props.count));
+  },
+});
 
 export async function createSwiftI18n(options?: Options) {
   const i18n = new SwiftI18n(options);

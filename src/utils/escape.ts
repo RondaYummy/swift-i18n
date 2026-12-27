@@ -34,8 +34,7 @@ export function escapeParams(vars: Record<string, any>): Record<string, any> {
 }
 
 const TAG = /<([a-z][^\s/>]*)((?:"[^"]*"|'[^']*'|[^'">])*)(>|$)/gi;
-const ATTRIBUTE =
-  /\s*([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+const ATTRIBUTE = /\s*([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 const URL_ATTRIBUTES = new Set([
   "href",
   "xlink:href",
@@ -60,18 +59,19 @@ function fromCodePoint(code: number): string {
 
 /** Decodes the value the way a browser would, dropping the whitespace it ignores in URLs. */
 function normalizeValue(value: string): string {
-  return value
-    .replace(
-      /&(?:#x([\da-f]+)|#(\d+)|(amp|colon|tab|newline|lpar));?/gi,
-      (_, hex, dec, name) =>
+  return (
+    value
+      .replace(/&(?:#x([\da-f]+)|#(\d+)|(amp|colon|tab|newline|lpar));?/gi, (_, hex, dec, name) =>
         hex
           ? fromCodePoint(parseInt(hex, 16))
           : dec
-          ? fromCodePoint(parseInt(dec, 10))
-          : NAMED_ENTITIES[name.toLowerCase()]
-    )
-    .replace(/[\u0000-\u0020]/g, "")
-    .toLowerCase();
+            ? fromCodePoint(parseInt(dec, 10))
+            : NAMED_ENTITIES[name.toLowerCase()]
+      )
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0020]/g, "")
+      .toLowerCase()
+  );
 }
 
 function isDangerousAttribute(name: string, value: string): boolean {

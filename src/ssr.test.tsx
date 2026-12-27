@@ -38,6 +38,12 @@ describe("server-side rendering", () => {
   it("renders a React app", async () => {
     const Provider = await react.createSwiftI18n({ defaultLang: "uk", loader });
     const Text = () => <p>{react.useI18n().t("hi")}</p>;
-    expect(renderReact(<Provider><Text /></Provider>)).toBe("<p>Привіт</p>");
+    expect(
+      renderReact(
+        <Provider>
+          <Text />
+        </Provider>
+      )
+    ).toBe("<p>Привіт</p>");
   });
 });

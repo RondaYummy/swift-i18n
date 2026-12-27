@@ -1,0 +1,127 @@
+# Server-side rendering
+
+On the server every request needs its own instance with an explicit language. The browser then continues with the same language and messages, so hydration finds no differences and nothing is loaded twice.
+
+:::warning
+Do not share one instance between requests: a language change would affect all users.
+:::
+
+## Server
+
+```ts
+import { SwiftI18n, detectRequestLanguage, serializeState } from 'swift-i18n';
+
+const lang = detectRequestLanguage({
+  supportedLangs: ['en', 'uk'],
+  defaultLang: 'en',
+  cookie: request.headers.get('cookie'),
+  acceptLanguage: request.headers.get('accept-language'),
+});
+
+const i18n = new SwiftI18n({ defaultLang: 'en', lang, loader });
+await i18n.init();
+
+// Vue: app.use(createVueI18n(i18n))
+// React: const I18nProvider = createReactI18n(i18n)
+
+const script = `<script>window.__I18N__ = ${serializeState(i18n.getState())}</script>`;
+```
+
+Always use `serializeState` for inline scripts. `JSON.stringify` alone lets a message with `</script>` break out of the script.
+
+Set the language of the page too: `<html lang="uk">`.
+
+## Browser
+
+```ts
+const i18n = new SwiftI18n({
+  defaultLang: 'en',
+  supportedLangs: ['en', 'uk'],
+  loader,
+  initialState: window.__I18N__,
+});
+```
+
+The messages are available right away, without `init()`.
+
+## Next.js (App Router)
+
+```tsx
+// app/i18n-provider.tsx
+'use client';
+
+import { useState, type ReactNode } from 'react';
+import { SwiftI18n, type I18nState } from 'swift-i18n';
+import { createReactI18n } from 'swift-i18n/react-plugin';
+import { loader } from './loader';
+
+export function I18n({ state, children }: { state: I18nState; children: ReactNode }) {
+  const [Provider] = useState(() =>
+    createReactI18n(new SwiftI18n({ defaultLang: 'en', loader, initialState: state }))
+  );
+  return <Provider>{children}</Provider>;
+}
+```
+
+```tsx
+// app/layout.tsx
+import { cookies, headers } from 'next/headers';
+import { SwiftI18n, detectRequestLanguage } from 'swift-i18n';
+import { I18n } from './i18n-provider';
+import { loader } from './loader';
+
+export default async function Layout({ children }: { children: React.ReactNode }) {
+  const lang = detectRequestLanguage({
+    supportedLangs: ['en', 'uk'],
+    defaultLang: 'en',
+    cookie: (await cookies()).toString(),
+    acceptLanguage: (await headers()).get('accept-language'),
+  });
+  const i18n = new SwiftI18n({ defaultLang: 'en', lang, loader });
+  await i18n.init();
+
+  return (
+    <html lang={lang}>
+      <body>
+        <I18n state={i18n.getState()}>{children}</I18n>
+      </body>
+    </html>
+  );
+}
+```
+
+Next.js serializes the props itself, so `serializeState` is not needed. Server components can call `i18n.t()` directly.
+
+## Nuxt
+
+```ts
+// plugins/i18n.ts
+import { SwiftI18n, detectRequestLanguage, type I18nState } from 'swift-i18n';
+import { createVueI18n } from 'swift-i18n/vue-plugin';
+
+export default defineNuxtPlugin(async (nuxtApp) => {
+  const state = useState<I18nState | undefined>('i18n');
+  const headers = useRequestHeaders(['cookie', 'accept-language']);
+  const supportedLangs = ['en', 'uk'];
+  const options = { defaultLang: 'en', supportedLangs, loader };
+
+  const i18n = new SwiftI18n(
+    state.value
+      ? { ...options, initialState: state.value }
+      : {
+          ...options,
+          lang: detectRequestLanguage({
+            supportedLangs,
+            defaultLang: 'en',
+            cookie: headers.cookie,
+            acceptLanguage: headers['accept-language'],
+          }),
+        }
+  );
+  if (import.meta.server) {
+    await i18n.init();
+    state.value = i18n.getState();
+  }
+  nuxtApp.vueApp.use(createVueI18n(i18n));
+});
+```

@@ -1,55 +1,46 @@
-## `Type-safe` Translations
+# Type-safe translations
 
-Add type definitions for autocompletion:
+TypeScript can check message keys and variables. Generate the types from the base language with the [CLI](./cli):
 
-1. Create `src/types/swift-i18n.d.ts`:
-
-**[Manual schema definition]**
-
-```ts
-import 'swift-i18n';
-declare module 'swift-i18n' {
-  // Merge interface — put YOUR key scheme here
-  interface Translations {
-    common: {
-      hello: string;
-      items_one: string;
-      items_other: string;
-    };
-    home: {
-      title: string;
-      description: string;
-    };
-  }
-}
+```bash
+npx swift-i18n types src/locales/en.json --out src/types/swift-i18n.d.ts
 ```
 
-**[Derive schema directly from a JSON locale file]**
+Run the command again when the messages change, for example in the `predev` and `prebuild` scripts. The file must be covered by `include` in `tsconfig.json`.
 
-Alternatively, you can generate the type definition automatically from an existing locale (e.g. `en.json`).
-This approach ensures the types always stay in sync with your translation files.
+```ts
+t('common.hello', { name: 'Alice' });
+
+t('common.helo'); // error: unknown key
+t('common.hello'); // error: variables are missing
+t('common.hello', { nme: 'Alice' }); // error: "name" is missing
+plural('common.itms', 5); // error: unknown key
+```
+
+Variables are not checked in messages that use the ICU format or link to other messages.
+
+## Keys only
+
+Without the CLI you can derive the types from the JSON file. TypeScript reads its messages as `string`, so only the keys are checked:
 
 ```ts
 import 'swift-i18n';
-import en from '../locales/en.json'
+import en from '../locales/en.json';
 
 type MessageSchema = typeof en;
 
 declare module 'swift-i18n' {
-  interface Translations extends MessageSchema {};
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+  interface Translations extends MessageSchema {}
 }
 ```
 
-> [!TIP]
-> Use the **manual schema** if you want strict control.  
-> Use the **derived schema** if you prefer automatic synchronization.
+## Dynamic keys
 
-2. Add to `tsconfig.json`:
+When a key is known only at runtime, say so explicitly:
 
-```json
-{
-  "include": [
-    "src/types/**/*"
-  ]
-}
+```ts
+import type { TranslationKey } from 'swift-i18n';
+
+t(`errors.${code}` as TranslationKey);
 ```

@@ -1,4 +1,4 @@
-import { defineConfig, configDefaults } from "vitest/config";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
@@ -7,12 +7,8 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "json-summary", "lcov"],
-      exclude: [
-        ...configDefaults.exclude,
-        "src/types/**",
-        "src/index.ts",
-        "docs/**"
-      ],
+      include: ["src/**"],
+      exclude: ["src/**/*.test.*", "src/types/**", "src/index.ts", "src/bin.ts"],
     },
   },
 });

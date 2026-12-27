@@ -1,5 +1,24 @@
 # Format helpers
 
+## For the current language
+
+`useI18n()` returns functions that use the current language and update together with it:
+
+```ts
+const { n, d, currency } = useI18n();
+
+n(1234.5); // "1,234.5"
+n(0.25, { style: 'percent' }); // "25%"
+d(new Date(), { dateStyle: 'long' }); // "August 28, 2025"
+currency(99.9, 'EUR'); // "€99.90"
+```
+
+Vue templates can also use `$n`, `$d` and `$currency`.
+
+## For any locale
+
+The functions below take the locale explicitly and work without a plugin.
+
 **Full support** — For `formatting` — `numbers`, `dates`, `currencies`, `units`, `time`.
 
 ```ts

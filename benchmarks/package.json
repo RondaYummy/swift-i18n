@@ -1,0 +1,17 @@
+{
+  "name": "swift-i18n-benchmarks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "esbuild": "^0.25.0",
+    "i18next": "^27.0.0",
+    "react": "^19.0.0",
+    "react-i18next": "^18.0.0",
+    "swift-i18n": "file:..",
+    "vue": "^3.5.0",
+    "vue-i18n": "^11.0.0"
+  }
+}

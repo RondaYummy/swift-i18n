@@ -1,0 +1,7 @@
+{
+  "title": "Shop",
+  "greeting": "Hello, {name}!",
+  "terms": "Read the <link>terms of use</link>",
+  "items_one": "{count} item for {price}",
+  "items_other": "{count} items for {price}"
+}

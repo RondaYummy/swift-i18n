@@ -1,97 +1,185 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { act, memo, StrictMode, useEffect, type ReactNode } from "react";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SwiftI18n } from "../i18n.js";
-import { createReactI18n, useI18n, createSwiftI18n } from "./react-plugin.js";
+import { createReactI18n, createSwiftI18n, Trans, useI18n, type I18nApi } from "./react-plugin.js";
 
-let cleanup: Function | null = null;
-
-vi.mock("react", async () => {
-  const actual = await vi.importActual("react");
-  return {
-    ...actual,
-    useState: (init: any) => [init, vi.fn()],
-    useEffect: (fn: any) => {
-      cleanup = fn();
-    },
-    useContext: () => ({
-      i18n: new SwiftI18n({ loader: async () => ({ hello: "Hello" }), defaultLang: 'en' }),
-      lang: "en",
-      bundles: {},
-    }),
-  };
-});
+// Real React, no mocks: these tests check what the user sees in the DOM.
+const messages: Record<string, any> = {
+  en: {
+    hi: "Hello",
+    items_one: "{count} item",
+    items_other: "{count} items",
+    terms: "Read <link>the <b>terms</b></link>, {name}<br/>",
+    cart_one: "<b>{count}</b> item",
+    cart_other: "<b>{count}</b> items",
+  },
+  uk: { hi: "Привіт", items_one: "{count} річ", items_many: "{count} речей" },
+};
+const options = {
+  defaultLang: "en",
+  supportedLangs: ["en", "uk"],
+  loader: async (lang: string) => messages[lang],
+};
 
 describe("React plugin", () => {
-  let loader: ReturnType<typeof vi.fn>;
+  let root: Root;
+  let el: HTMLElement;
+  let api: I18nApi;
+
+  /** Exposes the hook result to the test. */
+  function Capture() {
+    const current = useI18n();
+    useEffect(() => {
+      api = current;
+    });
+    return null;
+  }
 
   beforeEach(() => {
-    loader = vi.fn(async (lang: string) => {
-      if (lang === "en") return { hello: "Hello" };
-      if (lang === "ua") return { hello: "Привіт" };
-      return {};
-    });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    localStorage.clear();
+    document.cookie = "swift_i18n_lang=en; path=/";
+    el = document.createElement("div");
+    root = createRoot(el);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("createReactI18n returns a function (I18nProvider)", () => {
-    const i18n = new SwiftI18n({ loader, defaultLang: "en" });
-    const Provider = createReactI18n(i18n);
-    expect(typeof Provider).toBe("function");
-
-    const result = Provider({ children: null });
-    expect(result.props).toHaveProperty("value");
-    expect(result.props.value.lang).toBe("en");
-    expect(result.props.value.bundles).toEqual({});
-  });
-
-  it("createSwiftI18n returns I18nProvider with loaded bundles", async () => {
-    const Provider = await createSwiftI18n({ loader, defaultLang: "en" });
-    expect(typeof Provider).toBe("function");
-  
-    const i18n = new SwiftI18n({ loader, defaultLang: "en" });
-    await i18n.init();
-  
-    const result = Provider({ children: null });
-    expect(result.props.value.lang).toBe("en");
-    expect(result.props.value.bundles).toEqual(i18n.allBundles);
-  });
-
-  it("useI18n returns i18n helpers", () => {
-    const ctx = useI18n();
-    expect(ctx).toHaveProperty("t");
-    expect(ctx).toHaveProperty("plural");
-    expect(ctx).toHaveProperty("changeLanguage");
-    expect(ctx).toHaveProperty("lang");
-    expect(ctx).toHaveProperty("bundles");
-  });
-
-  it("I18nProvider updates state on languageChanged", async () => {
-    const i18n = new SwiftI18n({ loader, defaultLang: "en" });
-    await i18n.init();
-  
-    const Provider = createReactI18n(i18n);
-    const result = Provider({ children: null });
-    await i18n.changeLanguage('uk')
-  
-    expect(i18n.lang).toBe("uk");
-    expect(result.props.value.bundles).toBe(i18n.allBundles);
-  });
-
-  it("I18nProvider removes languageChanged listener on unmount", () => {
-    const handlerMap = new Map<string, Function>();
-    const i18n: any = new SwiftI18n({ loader, defaultLang: "en" });
-  
-    i18n.on = vi.fn((event: string, fn: Function) => {
-      handlerMap.set(event, fn);
-    });
-    i18n.removeListener = vi.fn();
-  
-    const Provider = createReactI18n(i18n);
-    Provider({ children: null });
-  
-    cleanup?.();
-  
-    expect(i18n.removeListener).toHaveBeenCalledWith(
-      "languageChanged",
-      handlerMap.get("languageChanged")
+  async function render(children: ReactNode) {
+    const Provider = await createSwiftI18n(options);
+    act(() =>
+      root.render(
+        <StrictMode>
+          <Provider>
+            {children}
+            <Capture />
+          </Provider>
+        </StrictMode>
+      )
     );
+  }
+
+  it("re-renders memoized components when the language changes", async () => {
+    const Text = memo(function Text() {
+      const { t, plural, lang, n } = useI18n();
+      return <p>{`${lang}: ${t("hi")}, ${plural("items", 5)}, ${n(1.5)}`}</p>;
+    });
+    await render(<Text />);
+    expect(el.textContent).toBe("en: Hello, 5 items, 1.5");
+
+    await act(() => api.changeLanguage("uk"));
+    expect(el.textContent).toBe("uk: Привіт, 5 речей, 1,5");
+  });
+
+  it("keeps the functions stable until the language changes", async () => {
+    const effect = vi.fn();
+    function Text({ value }: { value: number }) {
+      const { t } = useI18n();
+      useEffect(() => effect(t("hi")), [t]);
+      return <p>{value}</p>;
+    }
+    const Provider = await createSwiftI18n(options);
+    for (const value of [1, 2, 3]) {
+      act(() =>
+        root.render(
+          <Provider>
+            <Text value={value} />
+            <Capture />
+          </Provider>
+        )
+      );
+    }
+    expect(effect.mock.calls).toEqual([["Hello"]]);
+
+    await act(() => api.changeLanguage("uk"));
+    expect(effect.mock.calls).toEqual([["Hello"], ["Привіт"]]);
+  });
+
+  it("shows messages that arrive after the first render", async () => {
+    const i18n = new SwiftI18n({ ...options, warnOnMissing: false });
+    const Provider = createReactI18n(i18n);
+    const Text = () => <p>{useI18n().t("hi")}</p>;
+    act(() =>
+      root.render(
+        <Provider>
+          <Text />
+        </Provider>
+      )
+    );
+    expect(el.textContent).toBe("hi");
+    await act(() => i18n.init());
+    expect(el.textContent).toBe("Hello");
+  });
+
+  it("removes its listeners on unmount", () => {
+    const i18n = new SwiftI18n(options);
+    const Provider = createReactI18n(i18n);
+    const on = vi.spyOn(i18n, "on");
+    const off = vi.spyOn(i18n, "off");
+    act(() => root.render(<Provider />));
+    expect(on).toHaveBeenCalled();
+    act(() => root.render(null));
+    expect(off.mock.calls).toEqual(on.mock.calls);
+  });
+
+  it("throws outside the provider", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => act(() => root.render(<Capture />))).toThrow(
+      "useI18n must be used inside I18nProvider"
+    );
+  });
+
+  it("renders tags of a message as components", async () => {
+    await render(
+      <Trans
+        keypath="terms"
+        vars={{ name: "<b>Al</b>" }}
+        components={{
+          link: <a href="/terms" />,
+          b: (children) => <strong>{children}</strong>,
+          br: <br />,
+        }}
+      />
+    );
+    expect(el.innerHTML).toBe(
+      'Read <a href="/terms">the <strong>terms</strong></a>, &lt;b&gt;Al&lt;/b&gt;<br>'
+    );
+  });
+
+  it("supports plural forms and tags without a component", async () => {
+    await render(<Trans keypath="cart" count={5} />);
+    expect(el.innerHTML).toBe("5 items");
+  });
+
+  it("hydrates server markup without differences", async () => {
+    const server = new SwiftI18n({ ...options, lang: "uk" });
+    await server.init();
+    const Text = () => <p>{useI18n().t("hi")}</p>;
+    const page = (Provider: ReturnType<typeof createReactI18n>) => (
+      <Provider>
+        <Text />
+      </Provider>
+    );
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(page(createReactI18n(server)));
+    expect(container.textContent).toBe("Привіт");
+
+    // The cookie says "en", but the browser must continue with the language of the page
+    const client = new SwiftI18n({ ...options, initialState: server.getState() });
+    const onRecoverableError = vi.fn();
+    const error = vi.spyOn(console, "error");
+    let hydrated!: Root;
+    act(() => {
+      hydrated = hydrateRoot(container, page(createReactI18n(client)), { onRecoverableError });
+    });
+    expect(container.textContent).toBe("Привіт");
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    act(() => hydrated.unmount());
   });
 });

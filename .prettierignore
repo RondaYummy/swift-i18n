@@ -1,0 +1,7 @@
+dist
+coverage
+package-lock.json
+*.md
+docs/.vitepress/cache
+docs/.vitepress/dist
+.package-check

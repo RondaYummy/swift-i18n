@@ -1,9 +1,9 @@
-import { LANG_KEY } from '../constants/index.js';
+import { LANG_KEY } from "../constants/index.js";
 
 export function lsSetLang(lang: string) {
   try {
     localStorage.setItem(LANG_KEY, lang);
-  } catch(error) {
+  } catch (error) {
     console.error(error);
   }
 }
