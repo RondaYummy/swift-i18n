@@ -190,6 +190,9 @@ describe("development server", { timeout: 15_000 }, () => {
     await start();
     await server!.transformRequest("/src/other.js");
     write("locales/notes.txt", "x");
+    await vi.waitFor(() =>
+      expect(server!.watcher.getWatched()[join(root, "locales")]).toContain("notes.txt")
+    );
     write("src/other.js", "export const x = 2;");
     await vi.waitFor(() => expect(messagesOf("full-reload")).toHaveLength(1), 5000);
     expect([...messagesOf("custom"), ...messagesOf("error")]).toEqual([]);

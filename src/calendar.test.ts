@@ -53,6 +53,8 @@ describe("formatRelative", () => {
     expect(relative("2026-12-27T07:00:00Z", { unit: "day" })).toBe("today");
     expect(relative("2027-01-10", { unit: "day" })).toBe("in 14 days");
     expect(relative("2026-12-27T10:00:40Z", { unit: "second" })).toBe("in 40 seconds");
+    expect(relative("2026-12-27T10:00:10Z", { unit: "minute" })).toBe("in 1 minute");
+    expect(relative("2026-12-27T09:59:50Z", { unit: "minute" })).toBe("1 minute ago");
     expect(relative("2026-12-25", { numeric: "always" })).toBe("2 days ago");
     expect(relative("2026-12-25", {}, "uk")).toBe("позавчора");
     expect(relative("2026-12-25", { numeric: "always" }, "uk")).toBe("2 дні тому");

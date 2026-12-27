@@ -506,6 +506,38 @@ describe("exists", () => {
   });
 });
 
+describe("messages that the Vite plugin adds to a language", () => {
+  it("are found when only a namespace has them", async () => {
+    const extra = (messages: object) => ({ "@fallback": { lang: "en", messages } });
+    const parts: Record<string, any> = {
+      shop: { title: "Крамниця", ...extra({ cart: "Cart" }) },
+      blog: extra({ title: "Blog" }),
+    };
+    const i18n = create({
+      lang: "uk",
+      loader: async () => ({ a: "a uk" }),
+      namespaceLoader: async (_, name) => parts[name],
+    });
+    await i18n.init();
+    await i18n.loadNamespace("shop");
+    await i18n.loadNamespace("blog");
+    expect(["shop.title", "shop.cart", "blog.title"].map((key) => i18n.t(key))).toEqual([
+      "Крамниця",
+      "Cart",
+      "Blog",
+    ]);
+  });
+});
+
+describe("custom compiler with rich results", () => {
+  it("are returned as they are", async () => {
+    const parts = ["Hello, ", { type: "b" }];
+    const i18n = create({ escapeParameter: true, messageCompiler: () => () => parts as any });
+    await i18n.init();
+    expect(i18n.t("a", {})).toBe(parts);
+  });
+});
+
 describe("remembered messages", () => {
   it("are forgotten when anything changes", async () => {
     const namespaceLoader = async (lang: string) => ({ title: `shop ${lang}`, link: "@:a" });

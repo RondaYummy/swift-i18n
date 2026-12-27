@@ -159,6 +159,27 @@ const title: string = translate("a");
     expect(usage.dynamic).toEqual([]);
   });
 
+  it("reads unusual but valid code", () => {
+    const usage = find(
+      "a.js",
+      `const { "t": translate } = useI18n(); const [, x] = y; translate("a");`
+    );
+    expect(summary(usage)).toEqual(["1 message a"]);
+  });
+
+  it("skips expressions of a template that it cannot read", () => {
+    const text = (content: string) => ({
+      type: 5,
+      content: { content },
+      loc: { start: { line: 1 } },
+    });
+    const ast = { children: [text("not valid"), text("t('a')")] };
+    const descriptor = { script: null, scriptSetup: null, template: { ast } };
+    const usage: CodeUsage = { keys: [], dynamic: [], strings: new Set() };
+    findKeys("a.vue", "", usage, () => ({ parse: () => ({ descriptor, errors: [] }) }));
+    expect(summary(usage)).toEqual(["1 message a"]);
+  });
+
   it("reports broken files", () => {
     expect(() => find("a.vue", "<template><p></template>")).toThrow("a.vue: ");
   });

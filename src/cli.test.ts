@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { run } from "./cli.js";
-import { compareLocales, generateTypes } from "./node/locales.js";
+import { compareLocales, findMissingMessages, generateTypes } from "./node/locales.js";
 
 const base = {
   hi: "Hello, {name}",
@@ -87,6 +87,34 @@ describe("ordinals and variants", () => {
       "unused: nope@female",
     ]);
     expect(compareLocales("en", messages, { ...messages, "added@female": "{name}" })).toEqual([]);
+  });
+});
+
+describe("findMissingMessages", () => {
+  const base = {
+    hi: "Hi",
+    "hi@female": "Hi, madam",
+    list: ["first", "second"],
+    items_one: "item",
+    items_other: "items",
+    place_ordinal_one: "st",
+    place_ordinal_other: "th",
+  };
+
+  it("takes plural messages as a whole", () => {
+    const uk = { hi: "Привіт", list: ["перший"], items_one: "річ", items_many: "речей" };
+    expect(findMissingMessages("uk", uk, base)).toEqual({
+      list: { 1: "second" },
+      items_one: "item",
+      items_other: "items",
+      place_ordinal_one: "st",
+      place_ordinal_other: "th",
+    });
+  });
+
+  it("finds nothing in a complete language", () => {
+    const de = { hi: "Hallo", list: ["1", "2"], items: "Artikel", place_ordinal_other: "{count}." };
+    expect(findMissingMessages("de", de, base)).toEqual({});
   });
 });
 
