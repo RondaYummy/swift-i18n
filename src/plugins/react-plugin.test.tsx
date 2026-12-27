@@ -3,7 +3,14 @@ import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SwiftI18n } from "../i18n.js";
-import { createReactI18n, createSwiftI18n, Trans, useI18n, type I18nApi } from "./react-plugin.js";
+import {
+  createReactI18n,
+  createSwiftI18n,
+  Trans,
+  useCalendar,
+  useI18n,
+  type I18nApi,
+} from "./react-plugin.js";
 
 // Real React, no mocks: these tests check what the user sees in the DOM.
 const messages: Record<string, any> = {
@@ -98,6 +105,30 @@ describe("React plugin", () => {
 
     await act(() => api.changeLanguage("uk"));
     expect(effect.mock.calls).toEqual([["Hello"], ["Привіт"]]);
+  });
+
+  it("updates calendar functions with the language and keeps them stable", async () => {
+    const seen = new Set<unknown>();
+    const Text = () => {
+      const calendar = useCalendar();
+      seen.add(calendar.relative);
+      return <p>{calendar.months()[0]}</p>;
+    };
+    const Provider = await createSwiftI18n(options);
+    const show = () =>
+      act(() =>
+        root.render(
+          <Provider>
+            <Text />
+            <Capture />
+          </Provider>
+        )
+      );
+    show();
+    show();
+    expect([el.textContent, seen.size]).toEqual(["January", 1]);
+    await act(() => api.changeLanguage("uk"));
+    expect([el.textContent, seen.size]).toEqual(["січень", 2]);
   });
 
   it("shows messages that arrive after the first render", async () => {

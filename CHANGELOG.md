@@ -2,6 +2,26 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.2.0 (2026-12-27)
+
+### Added
+
+- [`swift-i18n/quasar`](https://rondayummy.github.io/swift-i18n/guide/quasar/started): a boot function with SSR and language packs of Quasar
+- `timeZone`, `currency` and `formats` options; `setDefaults()` changes the first two
+- `currency(amount)` without a code and with amounts in the smallest units (`minor`)
+- `useCalendar()` with `relative()` ("today", "tomorrow", "2 days ago"), `weekdays()`, `months()` and `firstDayOfWeek()`. It is loaded only by applications that use it
+- `compare()` to sort by the alphabet of the language
+- `tError()` translates errors of an API by their codes
+- `d()` accepts strings and names of formats
+
+### Changed
+
+- `Intl` objects are cached, so formatting of long lists is much faster
+
+### Fixed
+
+- The server did not receive the saved language when a user followed a link from another site: the cookie is `SameSite=Lax` now
+
 ## 2.1.0 (2026-12-27)
 
 ### Added

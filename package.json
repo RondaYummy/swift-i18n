@@ -14,7 +14,7 @@
   "license": "MIT",
   "scripts": {
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
-    "build": "npm run clean && tsc -p tsconfig.build.json && node scripts/bundle-parser.mjs",
+    "build": "npm run clean && tsc -p tsconfig.build.json && node scripts/bundle-parser.mjs && node scripts/mangle-private.mjs",
     "build:watch": "tsc -p tsconfig.build.json --watch",
     "prepack": "npm run build",
     "test": "vitest",
@@ -83,6 +83,10 @@
     "./react-plugin": {
       "types": "./dist/plugins/react-plugin.d.ts",
       "default": "./dist/plugins/react-plugin.js"
+    },
+    "./quasar": {
+      "types": "./dist/plugins/quasar.d.ts",
+      "default": "./dist/plugins/quasar.js"
     },
     "./vite": {
       "types": "./dist/vite.d.ts",

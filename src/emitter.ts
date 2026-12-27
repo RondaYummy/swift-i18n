@@ -2,11 +2,11 @@ type Listener = (...args: any[]) => void;
 
 /** A minimal typed event emitter, so the library needs no runtime dependencies. */
 export class EventEmitter<Events extends { [K in keyof Events]: unknown[] }> {
-  private registry = new Map<keyof Events, Set<Listener>>();
+  private registry_ = new Map<keyof Events, Set<Listener>>();
 
   on<E extends keyof Events>(event: E, listener: (...args: Events[E]) => void): this {
-    const listeners = this.registry.get(event) ?? new Set<Listener>();
-    this.registry.set(event, listeners.add(listener as Listener));
+    const listeners = this.registry_.get(event) ?? new Set<Listener>();
+    this.registry_.set(event, listeners.add(listener as Listener));
     return this;
   }
 
@@ -19,7 +19,7 @@ export class EventEmitter<Events extends { [K in keyof Events]: unknown[] }> {
   }
 
   off<E extends keyof Events>(event: E, listener: (...args: Events[E]) => void): this {
-    this.registry.get(event)?.delete(listener as Listener);
+    this.registry_.get(event)?.delete(listener as Listener);
     return this;
   }
 
@@ -28,7 +28,7 @@ export class EventEmitter<Events extends { [K in keyof Events]: unknown[] }> {
   }
 
   emit<E extends keyof Events>(event: E, ...args: Events[E]): boolean {
-    const listeners = [...(this.registry.get(event) ?? [])];
+    const listeners = [...(this.registry_.get(event) ?? [])];
     listeners.forEach((listener) => listener(...args));
     return listeners.length > 0;
   }

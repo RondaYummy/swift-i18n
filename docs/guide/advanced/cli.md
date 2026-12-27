@@ -43,7 +43,7 @@ npx swift-i18n usage src --locales src/locales
     src/Errors.tsx:8  t(code)
 ```
 
-The command reads `.js`, `.jsx`, `.ts`, `.tsx` and `.vue` files, except tests, and understands `t`, `plural`, `ordinal`, `exists`, the same functions with `$`, `<Trans keypath>` and functions renamed with `const { t: translate } = useI18n()`.
+The command reads `.js`, `.jsx`, `.ts`, `.tsx` and `.vue` files, except tests, and understands `t`, `plural`, `ordinal`, `exists`, `tError`, the same functions with `$`, `<Trans keypath>` and functions renamed with `const { t: translate } = useI18n()`.
 
 Keys with an unknown part are matched by the rest: ``t(`errors.${code}`)`` uses all `errors.*`. A key is also considered used if it appears in the code as a string, for example in a list of menu items.
 

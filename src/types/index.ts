@@ -1,3 +1,4 @@
+import type { DayOfWeek } from "../calendar.js";
 import type { SwiftI18n } from "../i18n.js";
 
 /** Augment this interface with your messages to get type-safe keys and variables. */
@@ -117,11 +118,19 @@ export type I18n = SwiftI18n;
 /** One language, several in order of preference, or a list per language with an optional `default`. */
 export type FallbackLang = string | string[] | Record<string, string | string[]>;
 
+/** Named formats for `n(value, "name")` and `d(value, "name")`. */
+export interface Formats {
+  number?: Record<string, Intl.NumberFormatOptions>;
+  date?: Record<string, Intl.DateTimeFormatOptions>;
+}
+
 /** Everything a browser needs to continue from a server-rendered page. */
 export interface I18nState {
   lang: string;
   messages: BundlesMap;
   namespaces: string[];
+  timeZone?: string;
+  currency?: string;
 }
 
 export interface MissingMessage {
@@ -151,6 +160,22 @@ export interface Options {
   namespaces?: string[];
   /** The result of `getState()` from the server. */
   initialState?: I18nState;
+  /** Time zone of all dates, such as `Europe/Kyiv`. Default: the one of the device or the server. */
+  timeZone?: string;
+  /** Currency for `currency(amount)`, such as `UAH`. */
+  currency?: string;
+  formats?: Formats;
+  /** First day of the week, 0 is Sunday. Default: by the language. */
+  firstDayOfWeek?: DayOfWeek;
+  /** Where `tError()` finds its messages. */
+  errors?: {
+    /** Default: `errors`. */
+    prefix?: string;
+    /** Key of the general message inside the prefix. Default: `unknown`. */
+    fallback?: string;
+    /** Reads the code from an error that has an unusual shape. */
+    getCode?: (error: any) => string | undefined;
+  };
   messageCompiler?: MessageCompiler;
   /** @internal Connects the instance to the development server, see `swift-i18n/vite`. */
   onCreate?: (i18n: SwiftI18n) => void;

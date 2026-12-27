@@ -154,7 +154,12 @@ function collectKeys(program: Node, scope: Scope, line = 0) {
       const { callee } = node;
       const name = /^(Optional)?MemberExpression$/.test(callee.type)
         ? !callee.computed && staticName(callee.property)
-        : scope.functions.get(staticName(callee) ?? "");
+        : (scope.functions.get(staticName(callee) ?? "") ?? staticName(callee));
+      // The code of an error is known only at runtime, so all messages for errors are used
+      if (name === "tError" || name === "$tError") {
+        const position = { file: scope.file, line: line + node.loc.start.line };
+        scope.usage.keys.push({ kind: "message", key: "errors.*", optional: true, ...position });
+      }
       if (name && Object.hasOwn(FUNCTIONS, name) && node.arguments.length) {
         const at = line + node.loc.start.line;
         addKey(FUNCTIONS[name], node.arguments[0], at, scope, name.endsWith("exists"));

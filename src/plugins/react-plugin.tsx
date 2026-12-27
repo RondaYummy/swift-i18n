@@ -5,46 +5,41 @@ import {
   createContext,
   Fragment,
   useContext,
+  useMemo,
   useSyncExternalStore,
   type ReactElement,
   type ReactNode,
 } from "react";
+import { createCalendar, type Calendar } from "../calendar.js";
 import { SwiftI18n } from "../i18n.js";
 import type { RichNode } from "../rich.js";
 import type { BundlesMap, Options, OrdinalKey, PluralKey, TranslationKey } from "../types/index.js";
 
-export interface I18nApi {
+const METHODS = [
+  "t",
+  "plural",
+  "ordinal",
+  "exists",
+  "tError",
+  "n",
+  "d",
+  "currency",
+  "compare",
+  "changeLanguage",
+  "loadNamespace",
+] as const;
+
+export interface I18nApi extends Pick<SwiftI18n, (typeof METHODS)[number]> {
   i18n: SwiftI18n;
   lang: string;
   bundles: BundlesMap;
-  t: SwiftI18n["t"];
-  plural: SwiftI18n["plural"];
-  ordinal: SwiftI18n["ordinal"];
-  exists: SwiftI18n["exists"];
-  n: SwiftI18n["n"];
-  d: SwiftI18n["d"];
-  currency: SwiftI18n["currency"];
-  changeLanguage: SwiftI18n["changeLanguage"];
-  loadNamespace: SwiftI18n["loadNamespace"];
 }
 
 const I18nContext = createContext<I18nApi | undefined>(undefined);
 
 function createApi(i18n: SwiftI18n): I18nApi {
-  return {
-    i18n,
-    lang: i18n.lang,
-    bundles: i18n.allBundles,
-    t: i18n.t.bind(i18n) as SwiftI18n["t"],
-    plural: i18n.plural.bind(i18n) as SwiftI18n["plural"],
-    ordinal: i18n.ordinal.bind(i18n) as SwiftI18n["ordinal"],
-    exists: i18n.exists.bind(i18n),
-    n: i18n.n.bind(i18n),
-    d: i18n.d.bind(i18n),
-    currency: i18n.currency.bind(i18n),
-    changeLanguage: i18n.changeLanguage.bind(i18n),
-    loadNamespace: i18n.loadNamespace.bind(i18n),
-  };
+  const methods = METHODS.map((name) => [name, (i18n[name] as () => unknown).bind(i18n)]);
+  return { ...Object.fromEntries(methods), i18n, lang: i18n.lang, bundles: i18n.allBundles };
 }
 
 export function createReactI18n(i18n: SwiftI18n) {
@@ -77,6 +72,13 @@ export function useI18n(): I18nApi {
   const api = useContext(I18nContext);
   if (!api) throw new Error("useI18n must be used inside I18nProvider");
   return api;
+}
+
+/** Relative dates and names of days and months: `relative`, `weekdays`, `months`, `firstDayOfWeek`. */
+export function useCalendar(): Calendar {
+  const api = useI18n();
+  // A new `api` means another language or time zone
+  return useMemo(() => createCalendar(api.i18n), [api]);
 }
 
 export interface TransProps {

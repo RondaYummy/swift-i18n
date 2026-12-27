@@ -21,7 +21,7 @@ describe("Cookie Utility Functions", () => {
       setCookie("testName", "testValue", 7);
       const expectedExpires = new Date(now.setDate(now.getDate() + 7)).toUTCString();
       expect(document.cookie).toBe(
-        `testName=testValue; expires=${expectedExpires}; path=/; SameSite=Strict`
+        `testName=testValue; expires=${expectedExpires}; path=/; SameSite=Lax`
       );
     });
 
@@ -32,7 +32,7 @@ describe("Cookie Utility Functions", () => {
       const expectedExpires = new Date(now.setDate(now.getDate() + 1)).toUTCString();
       const expectedValue = encodeURIComponent("value with spaces, commas, and; semicolons=");
       expect(document.cookie).toBe(
-        `specialCharCookie=${expectedValue}; expires=${expectedExpires}; path=/; SameSite=Strict`
+        `specialCharCookie=${expectedValue}; expires=${expectedExpires}; path=/; SameSite=Lax`
       );
     });
 

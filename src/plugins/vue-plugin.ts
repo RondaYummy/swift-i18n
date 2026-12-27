@@ -8,6 +8,7 @@ import {
   type PropType,
   type VNodeChild,
 } from "vue";
+import { createCalendar, type Calendar } from "../calendar.js";
 import { SwiftI18n } from "../i18n.js";
 import type { RichNode } from "../rich.js";
 import type { BundlesMap, Options, OrdinalKey, PluralKey, TranslationKey } from "../types/index.js";
@@ -23,6 +24,7 @@ declare module "vue" {
     $n: SwiftI18n["n"];
     $d: SwiftI18n["d"];
     $currency: SwiftI18n["currency"];
+    $tError: SwiftI18n["tError"];
     $changeLanguage: SwiftI18n["changeLanguage"];
   }
 }
@@ -37,31 +39,40 @@ interface I18nContext {
   state: I18nReactiveState;
 }
 
-type Translators = Pick<
-  SwiftI18n,
-  "t" | "plural" | "ordinal" | "exists" | "n" | "d" | "currency" | "rich"
->;
+const TRACKED = [
+  "t",
+  "plural",
+  "ordinal",
+  "exists",
+  "tError",
+  "n",
+  "d",
+  "currency",
+  "compare",
+  "rich",
+] as const;
+
+type Translators = Pick<SwiftI18n, (typeof TRACKED)[number]>;
 
 /** Functions that read the reactive state, so templates re-render when translations change. */
-function createTranslators({ i18n, state }: I18nContext): Translators {
-  const tracked = <Name extends keyof Translators>(name: Name) =>
-    ((...args: unknown[]) => {
+function track<Name extends string>(
+  { state }: I18nContext,
+  source: Record<Name, any>,
+  names: readonly Name[]
+) {
+  const tracked = names.map((name) => [
+    name,
+    (...args: unknown[]) => {
       void state.lang;
       void state.bundles;
-      return (i18n[name] as (...args: unknown[]) => unknown)(...args);
-    }) as Translators[Name];
-
-  return {
-    t: tracked("t"),
-    plural: tracked("plural"),
-    ordinal: tracked("ordinal"),
-    exists: tracked("exists"),
-    n: tracked("n"),
-    d: tracked("d"),
-    currency: tracked("currency"),
-    rich: tracked("rich"),
-  };
+      return source[name](...args);
+    },
+  ]);
+  return Object.fromEntries(tracked);
 }
+
+const createTranslators = (context: I18nContext): Translators =>
+  track(context, context.i18n, TRACKED);
 
 export function createVueI18n(i18n: SwiftI18n) {
   const state = reactive<{ lang: string; bundles: BundlesMap }>({
@@ -83,7 +94,7 @@ export function createVueI18n(i18n: SwiftI18n) {
       const context: I18nContext = { i18n, state: readonly(state) };
       app.provide(I18N_SYMBOL, context);
 
-      const { t, plural, ordinal, exists, n, d, currency } = createTranslators(context);
+      const { t, plural, ordinal, exists, n, d, currency, tError } = createTranslators(context);
       Object.assign(app.config.globalProperties, {
         $t: t,
         $plural: plural,
@@ -92,6 +103,7 @@ export function createVueI18n(i18n: SwiftI18n) {
         $n: n,
         $d: d,
         $currency: currency,
+        $tError: tError,
         $changeLanguage: i18n.changeLanguage.bind(i18n),
       });
     },
@@ -109,21 +121,21 @@ function useContext(): I18nContext {
 export function useI18n() {
   const context = useContext();
   const { i18n, state } = context;
-  const { t, plural, ordinal, exists, n, d, currency } = createTranslators(context);
 
   return {
+    ...createTranslators(context),
     i18n,
     lang: computed(() => state.lang),
-    t,
-    plural,
-    ordinal,
-    exists,
-    n,
-    d,
-    currency,
     changeLanguage: ((lang) => i18n.changeLanguage(lang)) as SwiftI18n["changeLanguage"],
     loadNamespace: ((...names) => i18n.loadNamespace(...names)) as SwiftI18n["loadNamespace"],
   };
+}
+
+/** Relative dates and names of days and months: `relative`, `weekdays`, `months`, `firstDayOfWeek`. */
+export function useCalendar(): Calendar {
+  const context = useContext();
+  const calendar = createCalendar(context.i18n);
+  return track(context, calendar, Object.keys(calendar) as (keyof Calendar)[]) as Calendar;
 }
 
 /**

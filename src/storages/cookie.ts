@@ -4,7 +4,8 @@ export function setCookie(name: string, value: string, days: number) {
   const expires = new Date();
   expires.setDate(expires.getDate() + days);
 
-  let cookie = `${name}=${encodeURIComponent(value)}; expires=${expires.toUTCString()}; path=/; SameSite=Strict`;
+  // "Strict" would hide the cookie from the server when a user follows a link from another site
+  let cookie = `${name}=${encodeURIComponent(value)}; expires=${expires.toUTCString()}; path=/; SameSite=Lax`;
 
   if (location.protocol === "https:") {
     cookie += "; Secure";

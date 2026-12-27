@@ -1,0 +1,21 @@
+{
+  "name": "swift-i18n-quasar-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "quasar dev -m ssr",
+    "build": "quasar build -m ssr",
+    "dev:spa": "quasar dev",
+    "build:spa": "quasar build"
+  },
+  "dependencies": {
+    "@quasar/extras": "^2.1.0",
+    "quasar": "^2.36.0",
+    "swift-i18n": "^2.2.0",
+    "vue": "^3.5.0",
+    "vue-router": "^5.0.0"
+  },
+  "devDependencies": {
+    "@quasar/app-vite": "^3.10.4"
+  }
+}

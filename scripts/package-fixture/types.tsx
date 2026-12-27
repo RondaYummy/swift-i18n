@@ -2,7 +2,8 @@
 import { SwiftI18n } from "swift-i18n";
 import { options } from "virtual:swift-i18n";
 import { Trans as ReactTrans, useI18n as useReact } from "swift-i18n/react-plugin";
-import { useI18n as useVue } from "swift-i18n/vue-plugin";
+import { setupQuasarI18n } from "swift-i18n/quasar";
+import { useCalendar, useI18n as useVue } from "swift-i18n/vue-plugin";
 
 const i18n = new SwiftI18n({
   ...options,
@@ -12,7 +13,11 @@ const i18n = new SwiftI18n({
 
 const lang: string = i18n.lang;
 
-for (const { t, plural, ordinal, exists } of [i18n, useReact(), useVue()]) {
+for (const { t, plural, ordinal, exists, tError, currency, n, d, compare } of [
+  i18n,
+  useReact(),
+  useVue(),
+]) {
   t("common.hello");
   t("common.hello", undefined, { escapeParameter: true });
   t("common.greeting", { name: "Al" });
@@ -21,6 +26,14 @@ for (const { t, plural, ordinal, exists } of [i18n, useReact(), useVue()]) {
   ordinal("common.place", 2, { race: "the final" });
   t("common.added", { name: "Al" }, { context: "female" });
   exists(`common.${lang}`);
+  const texts: string[] = [
+    tError(new Error()),
+    currency(5),
+    currency(5, "UAH", { minor: true }),
+    n(5, "price"),
+    d("2026-12-27", "long"),
+  ];
+  texts.sort(compare);
 
   // @ts-expect-error unknown key
   t("common.nope");
@@ -45,3 +58,9 @@ for (const { t, plural, ordinal, exists } of [i18n, useReact(), useVue()]) {
 export const element = <ReactTrans keypath="common.cart_items" count={5} />;
 // @ts-expect-error unknown key
 export const wrong = <ReactTrans keypath="nope" />;
+
+export const quasar = (app: any) =>
+  setupQuasarI18n({ app }, { ...options, defaultLang: "en", quasarLangs: {} });
+
+export const { relative, weekdays } = useCalendar();
+export const text: string = relative(0, { unit: "day" }) + weekdays("short")[0].name;

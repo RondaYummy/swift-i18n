@@ -1,4 +1,5 @@
 import { SwiftI18n } from "swift-i18n";
+import "swift-i18n/quasar";
 import "swift-i18n/react-plugin";
 import { swiftI18n } from "swift-i18n/vite";
 import "swift-i18n/vue-plugin";

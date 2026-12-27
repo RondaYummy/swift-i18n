@@ -1,0 +1,9 @@
+{
+  "title": "Visits",
+  "book": "Book",
+  "history": "History",
+  "errors": {
+    "SLOT_TAKEN": "This time is already taken",
+    "unknown": "Something went wrong"
+  }
+}

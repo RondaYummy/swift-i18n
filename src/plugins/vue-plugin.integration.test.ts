@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, createSSRApp, defineComponent, h, nextTick, type App } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { SwiftI18n } from "../i18n.js";
-import { createSwiftI18n, createVueI18n, Trans, useI18n } from "./vue-plugin.js";
+import { createSwiftI18n, createVueI18n, Trans, useCalendar, useI18n } from "./vue-plugin.js";
 
 // Real Vue, no mocks: these tests check what the user sees in the DOM.
 const messages: Record<string, any> = {
@@ -102,6 +102,24 @@ describe("Vue plugin in a real app", () => {
     await i18n.changeLanguage("uk");
     await nextTick();
     expect(el.textContent).toBe("1,5 shop uk");
+  });
+
+  it("updates calendar functions with the language and the time zone", async () => {
+    const plugin = await createSwiftI18n({ ...options, timeZone: "UTC" });
+    const now = "2026-12-27T12:00:00Z";
+    app = createApp(() => {
+      const { relative, weekdays } = useCalendar();
+      const day = relative("2026-12-27T23:00:00Z", { now, unit: "day" });
+      return h("p", `${weekdays("short")[0].name} ${day}`);
+    });
+    app.use(plugin).mount(el);
+    expect(el.textContent).toBe("Sun today");
+    plugin.i18n.setDefaults({ timeZone: "Europe/Kyiv" });
+    await nextTick();
+    expect(el.textContent).toBe("Sun tomorrow");
+    await plugin.i18n.changeLanguage("uk");
+    await nextTick();
+    expect(el.textContent).toBe("пн завтра");
   });
 
   it("renders tags of a message as slots", async () => {

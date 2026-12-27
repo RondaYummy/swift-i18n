@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createCalendar } from "./calendar.js";
 import { EventEmitter } from "./emitter.js";
 import { formatDate, formatNumber } from "./formats.js";
 import { SwiftI18n } from "./i18n.js";
@@ -96,6 +97,105 @@ describe("formatting for the current language", () => {
     expect(i18n.n(0.5, { style: "percent" })).toBe(formatNumber(0.5, "uk", { style: "percent" }));
     expect(i18n.d(date, { dateStyle: "long" })).toBe(formatDate(date, "uk", { dateStyle: "long" }));
     expect(i18n.d(date, { dateStyle: "long" })).toContain("серпня");
+  });
+});
+
+describe("defaults of formats", () => {
+  const date = "2026-12-27T22:30:00Z";
+  const setup = async (options: Partial<Options> = {}) => {
+    const i18n = create({ timeZone: "Europe/Kyiv", currency: "UAH", ...options });
+    await i18n.init();
+    return i18n;
+  };
+
+  it("use the time zone for all dates", async () => {
+    const i18n = await setup();
+    expect(i18n.d(date, "time")).toBe("12:30 AM");
+    expect(i18n.d(date)).toBe("12/28/2026");
+    expect(i18n.d(date, { dateStyle: "short", timeZone: "UTC" })).toBe("12/27/26");
+    expect(i18n.d("2026-12-27", "long")).toBe("December 27, 2026");
+    const now = "2026-12-27T10:00:00Z";
+    expect(createCalendar(i18n).relative(date, { now })).toBe("tomorrow");
+    expect(createCalendar(i18n).relative(date, { now, unit: "day", timeZone: "UTC" })).toBe(
+      "today"
+    );
+  });
+
+  it("use the currency with its short symbol", async () => {
+    const i18n = await setup({ lang: "uk" });
+    const text = (value: string) => value.replace(/\s/g, " ");
+    expect(text(i18n.currency(500))).toBe("500,00 ₴");
+    expect(text(i18n.currency(50050, { minor: true }))).toBe("500,50 ₴");
+    expect(text(i18n.currency(5, { currency: "USD" }))).toBe("5,00 USD");
+    expect(text(i18n.currency(500, "USD", { minor: true }))).toBe("5,00 USD");
+    expect(text(i18n.currency(5, { currencyDisplay: "code" }))).toBe("5,00 UAH");
+  });
+
+  it("require a currency", async () => {
+    const i18n = await setup({ currency: undefined });
+    expect(() => i18n.currency(5)).toThrow("No currency");
+  });
+
+  it("can be changed and are passed to the browser", async () => {
+    const i18n = await setup();
+    const changed = vi.fn();
+    i18n.on("messagesChanged", changed);
+    i18n.setDefaults({ currency: "EUR" });
+    i18n.setDefaults({ timeZone: "America/New_York" });
+    expect(changed).toHaveBeenCalledTimes(2);
+    const client = create({ initialState: JSON.parse(serializeState(i18n.getState())) });
+    expect([client.currency(5), client.d(date, "time")]).toEqual(["€5.00", "5:30 PM"]);
+  });
+
+  it("support named formats", async () => {
+    const i18n = await setup({
+      formats: {
+        number: {
+          price: { style: "currency", maximumFractionDigits: 0 },
+          share: { style: "percent" },
+        },
+        date: { short: { day: "numeric", month: "short" } },
+      },
+    });
+    expect(i18n.n(500, "price")).toBe("₴500");
+    expect(i18n.n(0.25, "share")).toBe("25%");
+    expect(i18n.d(date, "short")).toBe("Dec 28");
+    expect(console.warn).not.toHaveBeenCalled();
+    expect([i18n.n(5, "nope"), i18n.d(date, "nope")]).toEqual(["5", "12/28/2026"]);
+    expect(console.warn).toHaveBeenCalledWith('[swift-i18n] Unknown date format "nope"');
+  });
+});
+
+describe("calendar and sorting", () => {
+  it("follow the language", async () => {
+    const i18n = create();
+    await i18n.init();
+    const calendar = createCalendar(i18n);
+    expect([calendar.firstDayOfWeek(), calendar.weekdays()[0].name, calendar.months()[0]]).toEqual([
+      0,
+      "Sunday",
+      "January",
+    ]);
+    await i18n.changeLanguage("uk");
+    expect([
+      calendar.firstDayOfWeek(),
+      calendar.weekdays("short")[0].name,
+      calendar.months()[0],
+    ]).toEqual([1, "пн", "січень"]);
+    const names = ["Яна", "Їжак", "Ігор", "Єва", "Ґалаґан", "Гай"];
+    expect(names.sort((a, b) => i18n.compare(a, b))).toEqual([
+      "Гай",
+      "Ґалаґан",
+      "Єва",
+      "Ігор",
+      "Їжак",
+      "Яна",
+    ]);
+    expect(i18n.compare("Зал 10", "Зал 9", { numeric: true })).toBe(1);
+  });
+
+  it("can start the week with another day", () => {
+    expect(createCalendar(create({ firstDayOfWeek: 6 })).weekdays()[0].day).toBe(6);
   });
 });
 

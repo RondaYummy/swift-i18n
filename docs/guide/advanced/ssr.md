@@ -18,7 +18,8 @@ const lang = detectRequestLanguage({
   acceptLanguage: request.headers.get('accept-language'),
 });
 
-const i18n = new SwiftI18n({ defaultLang: 'en', lang, loader });
+// Servers usually work in UTC, so set the time zone of your users
+const i18n = new SwiftI18n({ defaultLang: 'en', lang, loader, timeZone: 'Europe/Kyiv' });
 await i18n.init();
 
 // Vue: app.use(createVueI18n(i18n))
@@ -125,3 +126,7 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   nuxtApp.vueApp.use(createVueI18n(i18n));
 });
 ```
+
+## Quasar
+
+Use the [ready-made boot function](../quasar/started).

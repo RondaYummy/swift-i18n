@@ -23,6 +23,7 @@ export default defineConfig({
         items: [
           { text: "Vue", link: "/guide/vue/started" },
           { text: "React", link: "/guide/react/started" },
+          { text: "Quasar", link: "/guide/quasar/started" },
         ],
       },
       {
@@ -47,6 +48,7 @@ export default defineConfig({
           { text: "Custom Message Format", link: "/guide/advanced/format" },
           { text: "Escape parameter option", link: "/guide/advanced/escape" },
           { text: "Type-safe Translations", link: "/guide/advanced/safe" },
+          { text: "Errors of an API", link: "/guide/advanced/errors" },
           { text: "Runtime warnings", link: "/guide/advanced/warnings" },
         ],
       },

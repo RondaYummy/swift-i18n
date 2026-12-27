@@ -2,18 +2,115 @@
 
 ## For the current language
 
-`useI18n()` returns functions that use the current language and update together with it:
+`useI18n()` returns functions that use the current language and update together with it. Set the time zone and the currency once:
 
 ```ts
-const { n, d, currency } = useI18n();
+const i18n = await createSwiftI18n({
+  defaultLang: 'en',
+  loader,
+  timeZone: 'Europe/Kyiv',
+  currency: 'UAH',
+});
+```
+
+:::tip
+Always set `timeZone` with server-side rendering. Servers usually work in UTC, so without it the server and the browser show different hours.
+:::
+
+### Numbers and money
+
+```ts
+const { n, currency } = useI18n();
 
 n(1234.5); // "1,234.5"
 n(0.25, { style: 'percent' }); // "25%"
-d(new Date(), { dateStyle: 'long' }); // "August 28, 2025"
+
+currency(500); // "₴500.00", in Ukrainian "500,00 ₴"
+currency(50000, { minor: true }); // the same amount in kopiykas
 currency(99.9, 'EUR'); // "€99.90"
 ```
 
+`minor` knows how many digits each currency has: 50000 is 500.00 UAH, but 50000 JPY.
+
+### Dates
+
+```ts
+const { d } = useI18n();
+
+d(visit.startsAt); // "12/28/2026"
+d(visit.startsAt, 'long'); // "December 28, 2026"
+d(visit.startsAt, 'time'); // "12:30 AM"
+d(visit.startsAt, { weekday: 'long', hour: 'numeric' });
+```
+
+A date is a `Date`, a timestamp or a string. A string without time, such as a birthday `2026-12-27`, shows the same day in every time zone.
+
+### Today, tomorrow, 2 days ago
+
+```ts
+import { useCalendar } from 'swift-i18n/vue-plugin'; // or react-plugin
+
+const { relative } = useCalendar();
+
+relative(message.createdAt); // "5 minutes ago", "yesterday", "2 weeks ago"
+relative(visit.startsAt, { unit: 'day' }); // "today", "tomorrow", "in 3 days"
+```
+
+- The unit depends on the distance. With `unit: 'day'` calendar days in your time zone are counted, so a visit at 00:30 is "tomorrow" in the evening.
+- Some languages have words for more days: "позавчора", "післязавтра". Pass `numeric: 'always'` to get "2 дні тому".
+- The text does not change by itself while the page is open. Pass `now` to compare with another moment, for example the same one on the server and in the browser.
+
+### Named formats
+
+Built-in names for dates are `short`, `medium`, `long`, `full`, `time` and `datetime`. Add your own or replace them:
+
+```ts
+const i18n = await createSwiftI18n({
+  // ...
+  formats: {
+    date: { day: { day: 'numeric', month: 'short' } },
+    number: { price: { style: 'currency', maximumFractionDigits: 0 } },
+  },
+});
+
+d(date, 'day'); // "Dec 28"
+n(500, 'price'); // "₴500"
+```
+
+### Days and months
+
+```ts
+const { weekdays, months, firstDayOfWeek } = useCalendar();
+
+weekdays('short'); // [{ day: 1, name: 'пн' }, { day: 2, name: 'вт' }, ...]
+months(); // ['січень', 'лютий', ...]
+firstDayOfWeek(); // 1 is Monday, 0 is Sunday
+```
+
+`weekdays` starts with the first day of the week: Monday in Ukraine, Sunday in the USA. Set `firstDayOfWeek` in the options to use the same day in all languages. `day` is the number from `Date.prototype.getDay()`.
+
+### Sorting
+
+```ts
+const { compare } = useI18n();
+
+clients.sort((a, b) => compare(a.name, b.name)); // Гай, Ґалаґан, Ігор, Їжак
+rooms.sort((a, b) => compare(a.name, b.name, { numeric: true })); // Room 9, Room 10
+```
+
+### Changing the defaults
+
+When users switch between companies with different time zones or currencies, call `setDefaults` on the instance. Components update by themselves:
+
+```ts
+const { i18n } = useI18n();
+
+i18n.setDefaults({ timeZone: company.timeZone, currency: company.currency });
+```
+
 Vue templates can also use `$n`, `$d` and `$currency`.
+
+`useCalendar` is separate from `useI18n`, so applications that do not need it do not load it. Without a framework use `createCalendar(i18n)` from `swift-i18n`.
 
 ## For any locale
 

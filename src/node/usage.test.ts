@@ -218,6 +218,13 @@ describe("compareUsage", () => {
     expect(compare(code, ["who.*", "*nused"]).unused).toEqual([]);
   });
 
+  it("treats all messages for errors as used by tError", () => {
+    const all = compare("const { tError: show } = x; i18n.tError(error)").unused;
+    expect(all.filter((key) => key.startsWith("errors."))).toEqual([]);
+    const { missing } = compareUsage(find("a.js", "tError(error)"), { hi: "Hi" });
+    expect(missing).toEqual([]);
+  });
+
   it("reports keys that would not be found", () => {
     const code = `t("items"); plural("place", 1); ordinal("items", 1); t("err." + code);
       t("who"); exists("nope"); t("items_one");`;

@@ -197,7 +197,7 @@ describe("SwiftI18n", () => {
     });
 
     it("should return the current language", () => {
-      expect(i18n.lang).toBe(i18n["currentLang"]);
+      expect(i18n.lang).toBe(mockDefaultLang);
     });
 
     it("should return supported locales", () => {
@@ -205,7 +205,7 @@ describe("SwiftI18n", () => {
     });
 
     it("should return all bundles", () => {
-      expect(i18n.allBundles).toEqual(i18n["bundles"]);
+      expect(i18n.allBundles).toEqual({});
     });
 
     it("should return available locales", async () => {

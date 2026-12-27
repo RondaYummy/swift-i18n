@@ -19,8 +19,8 @@ Results on Windows, Node.js 24, December 2026 (i18next 27.2.17, react-i18next 18
 
 | Size without the framework | KB gzip |
 | --- | --: |
-| swift-i18n + Vue | 4.6 |
-| swift-i18n + React | 4.5 |
+| swift-i18n + Vue | 5.3 |
+| swift-i18n + React | 5.2 |
 | i18next + react-i18next | 18.7 |
 | vue-i18n | 25.9 |
 

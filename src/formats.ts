@@ -1,24 +1,56 @@
 import { toIntlLocale } from "./locale.js";
 
+/** A date, a timestamp or a string: `2026-12-27T10:00:00Z` or a calendar date `2026-12-27`. */
+export type DateInput = Date | number | string;
+
+export interface CurrencyOptions extends Intl.NumberFormatOptions {
+  /** The amount is in the smallest units: 50000 is 500.00 UAH, but 50000 JPY. */
+  minor?: boolean;
+}
+
+const cache = new Map<string, unknown>();
+
+/** Creating `Intl` objects is slow, and lists format hundreds of values with the same options. */
+export function cached<T>(
+  Type: { new (locale: string, options?: any): T; name: string },
+  lang: string,
+  options?: object
+): T {
+  const locale = toIntlLocale(lang);
+  const id = `${Type.name}/${locale}/${JSON.stringify(options)}`;
+  let item = cache.get(id) as T | undefined;
+  if (!item) {
+    if (cache.size >= 500) cache.clear();
+    item = new Type(locale, options);
+    cache.set(id, item);
+  }
+  return item;
+}
+
+/** A calendar date has no time, so it must not move to another day in any time zone. */
+export const isCalendarDate = (value: DateInput): value is string =>
+  typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value);
+
 export function formatNumber(
   value: number,
   locale: string,
   options?: Intl.NumberFormatOptions
 ): string {
-  return new Intl.NumberFormat(toIntlLocale(locale), options).format(value);
+  return cached(Intl.NumberFormat, locale, options).format(value);
 }
 
 export function formatCurrency(
   value: number,
   currency: string,
   locale: string,
-  options?: Intl.NumberFormatOptions
+  { minor, ...options }: CurrencyOptions = {}
 ): string {
-  return new Intl.NumberFormat(toIntlLocale(locale), {
-    style: "currency",
-    currency,
-    ...options,
-  }).format(value);
+  const base = { style: "currency", currency } as const;
+  if (minor) {
+    const { maximumFractionDigits } = cached(Intl.NumberFormat, "en", base).resolvedOptions();
+    value /= 10 ** maximumFractionDigits!;
+  }
+  return formatNumber(value, locale, { ...base, ...options });
 }
 
 export function formatUnit(
@@ -26,23 +58,31 @@ export function formatUnit(
   unit: Intl.NumberFormatOptions["unit"],
   locale: string
 ): string {
-  return new Intl.NumberFormat(toIntlLocale(locale), { style: "unit", unit }).format(value);
+  return formatNumber(value, locale, { style: "unit", unit });
 }
 
 export function formatDate(
-  date: Date | number,
+  date: DateInput,
   locale: string,
   options?: Intl.DateTimeFormatOptions
 ): string {
-  return new Intl.DateTimeFormat(toIntlLocale(locale), options).format(new Date(date));
+  return cached(
+    Intl.DateTimeFormat,
+    locale,
+    isCalendarDate(date) ? { ...options, timeZone: "UTC" } : options
+  ).format(new Date(date));
 }
 
 export function formatRelativeTime(
   value: number,
   unit: Intl.RelativeTimeFormatUnit,
-  locale: string
+  locale: string,
+  options?: Intl.RelativeTimeFormatOptions
 ): string {
-  return new Intl.RelativeTimeFormat(toIntlLocale(locale), { numeric: "auto" }).format(value, unit);
+  return cached(Intl.RelativeTimeFormat, locale, { numeric: "auto", ...options }).format(
+    value,
+    unit
+  );
 }
 
 export function formatNumberingSystem(
@@ -50,7 +90,7 @@ export function formatNumberingSystem(
   locale: string,
   numberingSystem: string
 ): string {
-  return new Intl.NumberFormat(`${toIntlLocale(locale)}-u-nu-${numberingSystem}`).format(value);
+  return formatNumber(value, `${toIntlLocale(locale)}-u-nu-${numberingSystem}`);
 }
 
 export function formatList(
@@ -58,7 +98,7 @@ export function formatList(
   locale: string,
   options?: { style?: "long" | "short" | "narrow"; type?: "conjunction" | "disjunction" | "unit" }
 ): string {
-  return new Intl.ListFormat(toIntlLocale(locale), {
+  return cached(Intl.ListFormat, locale, {
     style: "long",
     type: "conjunction",
     ...options,
