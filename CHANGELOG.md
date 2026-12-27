@@ -2,7 +2,7 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2026-12-27)
 
 See the [migration guide](https://rondayummy.github.io/swift-i18n/guide/migration).
 
