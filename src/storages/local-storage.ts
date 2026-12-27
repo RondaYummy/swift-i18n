@@ -1,4 +1,4 @@
-import { LANG_KEY } from '../constants';
+import { LANG_KEY } from '../constants/index.js';
 
 export function lsSetLang(lang: string) {
   try {

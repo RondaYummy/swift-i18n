@@ -1,8 +1,13 @@
-import { LANG_KEY } from './constants';
-import { getCookie, setCookie } from './storages/cookie';
-import { lsGetLanguage, lsSetLang } from './storages/local-storage';
+import { LANG_KEY } from './constants/index.js';
+import { getCookie, setCookie } from './storages/cookie.js';
+import { lsGetLanguage, lsSetLang } from './storages/local-storage.js';
+
+// Node.js also defines `navigator`, so only `document` tells a browser from a server.
+const isServer = () => typeof document === 'undefined';
 
 export function detectLanguage(supported: string[], fallback = 'en'): string {
+  if (isServer()) return fallback;
+
   // Cookie
   const cookieLang = getCookie(LANG_KEY);
   if (cookieLang) return cookieLang;
@@ -23,6 +28,8 @@ export function detectLanguage(supported: string[], fallback = 'en'): string {
 }
 
 export function resolveInitialLang(defaultLang: string): string {
+  if (isServer()) return defaultLang;
+
   try {
     const storedLang = lsGetLanguage();
     if (storedLang) {
@@ -37,6 +44,8 @@ export function resolveInitialLang(defaultLang: string): string {
 }
 
 export function persistLang(lang: string) {
+  if (isServer()) return;
+
   lsSetLang(lang);
   setCookie(LANG_KEY, lang, 30);
   document.documentElement.lang = lang;

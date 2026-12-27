@@ -1,6 +1,6 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { SwiftI18n } from './i18n';
-import * as language from './language';
+import { SwiftI18n } from './i18n.js';
+import * as language from './language.js';
 
 vi.mock('./language', () => ({
   resolveInitialLang: vi.fn(),
@@ -155,12 +155,17 @@ describe('SwiftI18n', () => {
   });
 
   describe('plural method', () => {
-    const i18n = new SwiftI18n({ defaultLang: mockDefaultLang, loader: mockLoader });
-    i18n.allBundles[i18n.lang] = {
-      'cats_one': 'one cat',
-      'cats_other': '{count} cats',
-      'dogs': 'no dogs',
-    };
+    // Created after the language mocks are set, otherwise `lang` is undefined
+    // and the plural form depends on the system locale.
+    let i18n: SwiftI18n;
+    beforeEach(() => {
+      i18n = new SwiftI18n({ defaultLang: mockDefaultLang, loader: mockLoader });
+      i18n.allBundles[i18n.lang] = {
+        'cats_one': 'one cat',
+        'cats_other': '{count} cats',
+        'dogs': 'no dogs',
+      };
+    });
 
     it('should return correct plural form for one', () => {
       const result = i18n.plural('cats', 1, { count: 1 });

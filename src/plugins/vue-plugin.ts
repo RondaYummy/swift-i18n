@@ -1,6 +1,6 @@
 import { reactive, readonly, inject, App, computed } from "vue";
-import { SwiftI18n } from "../i18n";
-import { Options } from "../types";
+import { SwiftI18n } from "../i18n.js";
+import { Options } from "../types/index.js";
 
 export const I18N_SYMBOL = Symbol("SwiftI18n");
 
@@ -12,6 +12,30 @@ declare module "@vue/runtime-core" {
   }
 }
 
+interface I18nState {
+  lang: string;
+  bundles: any;
+}
+
+/** `t` and `plural` that read the reactive state, so templates re-render on language change. */
+function createTranslators(i18n: SwiftI18n, state: I18nState) {
+  const track = () => {
+    void state.lang;
+    void state.bundles;
+  };
+
+  const t: SwiftI18n["t"] = (key, vars, options) => {
+    track();
+    return i18n.t(key, vars, options);
+  };
+  const plural: SwiftI18n["plural"] = (baseKey, count, vars) => {
+    track();
+    return i18n.plural(baseKey, count, vars);
+  };
+
+  return { t, plural };
+}
+
 export function createVueI18n(i18n: SwiftI18n) {
   const state = reactive({
     lang: i18n.lang,
@@ -20,7 +44,8 @@ export function createVueI18n(i18n: SwiftI18n) {
 
   i18n.on("languageChanged", (newLang: string) => {
     state.lang = newLang;
-    state.bundles = i18n.allBundles;
+    // A new object, so that reloading the current language also triggers an update
+    state.bundles = { ...i18n.allBundles };
   });
 
   return {
@@ -28,8 +53,9 @@ export function createVueI18n(i18n: SwiftI18n) {
       app.provide(I18N_SYMBOL, { i18n, state: readonly(state) });
 
       // Add to global properties ($t etc.)
-      app.config.globalProperties.$t = i18n.t.bind(i18n);
-      app.config.globalProperties.$plural = i18n.plural.bind(i18n);
+      const { t, plural } = createTranslators(i18n, state);
+      app.config.globalProperties.$t = t;
+      app.config.globalProperties.$plural = plural;
       app.config.globalProperties.$changeLanguage =
         i18n.changeLanguage.bind(i18n);
     },
@@ -39,7 +65,7 @@ export function createVueI18n(i18n: SwiftI18n) {
 export function useI18n() {
   const ctx = inject<{
     i18n: SwiftI18n;
-    state: { lang: string; bundles: any };
+    state: I18nState;
   }>(I18N_SYMBOL);
   if (!ctx)
     throw new Error("useI18n must be used within Vue app with createVueI18n");
@@ -48,8 +74,7 @@ export function useI18n() {
 
   return {
     lang,
-    t: ctx.i18n.t.bind(ctx.i18n),
-    plural: ctx.i18n.plural.bind(ctx.i18n),
+    ...createTranslators(ctx.i18n, ctx.state),
     changeLanguage: ctx.i18n.changeLanguage.bind(ctx.i18n),
   };
 }

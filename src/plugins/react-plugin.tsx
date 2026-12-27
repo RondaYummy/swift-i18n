@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { SwiftI18n } from "../i18n";
-import { Options } from "../types";
+import { SwiftI18n } from "../i18n.js";
+import { Options } from "../types/index.js";
 
 interface I18nContextValue {
   i18n: SwiftI18n;

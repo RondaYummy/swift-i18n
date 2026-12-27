@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { setCookie, getCookie } from './cookie';
+import { setCookie, getCookie } from './cookie.js';
 
 describe('Cookie Utility Functions', () => {
   beforeEach(() => {

@@ -4,8 +4,8 @@
  * @license     http://opensource.org/licenses/MIT
  */
 
-export * from './types';
-export * from './storages/cookie';
-export * from './storages/local-storage';
-export * from './formats';
-export * from './i18n';
+export * from './types/index.js';
+export * from './storages/cookie.js';
+export * from './storages/local-storage.js';
+export * from './formats.js';
+export * from './i18n.js';

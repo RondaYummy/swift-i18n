@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { escapeHtml, escapeParams } from "./escape";
+import { escapeHtml, escapeParams } from "./escape.js";
 
 describe("escapeHtml", () => {
-  it("escapes <, >, \", and ' characters", () => {
+  it("escapes <, >, \", ', &, / and = characters", () => {
     const raw = `<div class="test">It's cool</div>`;
     const escaped = escapeHtml(raw);
-    expect(escaped).toBe("&lt;div class=&quot;test&quot;&gt;It&apos;s cool&lt;/div&gt;");
+    expect(escaped).toBe("&lt;div class&#x3D;&quot;test&quot;&gt;It&apos;s cool&lt;&#x2F;div&gt;");
   });
 
   it("does not change string without special chars", () => {
@@ -30,7 +30,7 @@ describe("escapeParams", () => {
     const escaped = escapeParams(vars);
     expect(escaped).toEqual({
       name: "&lt;Alice&gt;",
-      message: "&quot;Hello&quot; & &apos;Bye&apos;",
+      message: "&quot;Hello&quot; &amp; &apos;Bye&apos;",
       count: 5,
     });
   });

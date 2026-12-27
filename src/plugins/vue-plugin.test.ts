@@ -1,6 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { createSwiftI18n, createVueI18n, I18N_SYMBOL, useI18n } from './vue-plugin';
-import type { SwiftI18n } from '../i18n';
+import { createSwiftI18n, createVueI18n, I18N_SYMBOL, useI18n } from './vue-plugin.js';
+import type { SwiftI18n } from '../i18n.js';
 import {
   inject,
 } from 'vue';

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { SwiftI18n } from "../i18n";
-import { createReactI18n, useI18n, createSwiftI18n } from "./react-plugin";
+import { SwiftI18n } from "../i18n.js";
+import { createReactI18n, useI18n, createSwiftI18n } from "./react-plugin.js";
 
 let cleanup: Function | null = null;
 

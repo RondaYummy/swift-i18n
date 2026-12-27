@@ -1,4 +1,4 @@
-import { SwiftI18n } from "../i18n";
+import { SwiftI18n } from "../i18n.js";
 
 type Prev = [never, 0, 1, 2, 3, 4, 5];
 

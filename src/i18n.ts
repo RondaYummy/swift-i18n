@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
-import { resolveInitialLang, persistLang, detectLanguage } from "./language";
-import { BundlesMap, LocaleBundle, MessageCompiler, Options, TranslationKey } from "./types";
-import { escapeParams } from "./utils/escape";
+import { resolveInitialLang, persistLang, detectLanguage } from "./language.js";
+import { BundlesMap, LocaleBundle, MessageCompiler, Options, TranslationKey } from "./types/index.js";
+import { escapeParams, sanitizeHtml } from "./utils/escape.js";
 
 export class SwiftI18n extends EventEmitter {
   private bundles: BundlesMap = {};
@@ -137,8 +137,28 @@ export class SwiftI18n extends EventEmitter {
     vars?: Record<string, any>,
     options?: { escapeParameter?: boolean }
   ): string {
+    const message = this.lookup(key);
+    if (!message) {
+      this.warn(`No bundle loaded for lang "${this.currentLang}"`);
+      return key;
+    }
+
+    // Links are resolved in the message itself, before any values are inserted,
+    // so "@:key" or "{name}" inside a value always stays plain text.
+    const template = this.expandLinks(message, [key]);
+    const useEscape = options?.escapeParameter ?? this.escapeParameter ?? false;
+    const result = vars
+      ? this.format(template, key, useEscape ? escapeParams(vars) : vars)
+      : template;
+
+    return useEscape && typeof result === "string"
+      ? sanitizeHtml(result)
+      : result;
+  }
+
+  private lookup(key: string): string | undefined {
     const parts = key.split(".");
-    let result =
+    return (
       this.resolveKey(
         this.bundles[this.currentLang],
         parts,
@@ -153,19 +173,34 @@ export class SwiftI18n extends EventEmitter {
             key,
             true
           )
-        : undefined);
-    if (!result) {
-      this.warn(`No bundle loaded for lang "${this.currentLang}"`);
-      return key;
-    }
+        : undefined)
+    );
+  }
 
-    // linked keys (@:something)
-    result = result.replace(/@:([\w.]+)/g, (_, refKey) => this.t(refKey, vars));
+  /** Replaces linked keys (@:some.key) with their messages. */
+  private expandLinks(message: string, path: string[]): string {
+    return message.replace(/@:(\w+(?:\.\w+)*)/g, (_, refKey: string) => {
+      if (path.includes(refKey)) {
+        this.warn(`Circular link: ${[...path, refKey].join(" -> ")}`);
+        return refKey;
+      }
+      const linked = this.lookup(refKey);
+      return linked ? this.expandLinks(linked, [...path, refKey]) : refKey;
+    });
+  }
 
+  private format(
+    template: string,
+    key: string,
+    vars: Record<string, any>
+  ): string {
     // --- ICU integration hook ---
-    if (vars && this.messageCompiler) {
+    if (this.messageCompiler) {
       try {
-        const fn = this.messageCompiler(result, { locale: this.currentLang, key });
+        const fn = this.messageCompiler(template, {
+          locale: this.currentLang,
+          key,
+        });
         return fn({ values: vars, locale: this.currentLang, key });
       } catch (err) {
         this.warn(
@@ -174,24 +209,11 @@ export class SwiftI18n extends EventEmitter {
       }
     }
 
-    if (vars) {
-      const useEscape =
-        options?.escapeParameter ?? this?.escapeParameter ?? false;
-      const safeVars = useEscape ? escapeParams(vars) : vars;
-
-      Object.entries(safeVars).forEach(([k, v]) => {
-        let val = String(v);
-
-        val = val.replace(/@:([\w.]+)/g, (_, refKey) =>
-          this.t(refKey, safeVars)
-        );
-        if (result !== undefined) {
-          result = result.replace(new RegExp(`\\{${k}\\}`, "g"), val);
-        }
-      });
-    }
-
-    return result;
+    return template.replace(/\{([^{}]+)\}/g, (placeholder, name: string) =>
+      Object.prototype.hasOwnProperty.call(vars, name)
+        ? String(vars[name])
+        : placeholder
+    );
   }
 
   plural(baseKey: string, count: number, vars?: Record<string, any>) {

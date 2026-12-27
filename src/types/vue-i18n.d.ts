@@ -1,4 +1,4 @@
-import type { SwiftI18n } from '../i18n';
+import type { SwiftI18n } from '../i18n.js';
 
 declare module '@vue/runtime-core' {
   interface ComponentCustomProperties {

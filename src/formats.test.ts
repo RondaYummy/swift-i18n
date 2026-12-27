@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatNumber, formatCurrency, formatUnit, formatDate, formatRelativeTime } from './formats';
+import { formatNumber, formatCurrency, formatUnit, formatDate, formatRelativeTime } from './formats.js';
 
 describe('Formatting Utility Functions', () => {
   describe('formatNumber', () => {

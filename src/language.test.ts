@@ -1,8 +1,8 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { detectLanguage, resolveInitialLang, persistLang } from './language';
-import { LANG_KEY } from './constants';
-import { getCookie, setCookie } from './storages/cookie';
-import { lsGetLanguage, lsSetLang } from './storages/local-storage';
+import { detectLanguage, resolveInitialLang, persistLang } from './language.js';
+import { LANG_KEY } from './constants/index.js';
+import { getCookie, setCookie } from './storages/cookie.js';
+import { lsGetLanguage, lsSetLang } from './storages/local-storage.js';
 
 vi.mock('./storages/cookie', () => ({
   getCookie: vi.fn(),

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { lsSetLang, lsGetLanguage } from './local-storage';
-import { LANG_KEY } from '../constants';
+import { lsSetLang, lsGetLanguage } from './local-storage.js';
+import { LANG_KEY } from '../constants/index.js';
 
 const localStorageMock = (() => {
   let store: Record<string, string> = {};
