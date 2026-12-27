@@ -5,6 +5,8 @@ import {
   formatUnit,
   formatDate,
   formatRelativeTime,
+  formatList,
+  formatNumberingSystem,
 } from "./formats.js";
 
 describe("Formatting Utility Functions", () => {
@@ -97,6 +99,24 @@ describe("Formatting Utility Functions", () => {
       expect(result).toBe("2 months ago");
       result = formatRelativeTime(3, "year", "en-US");
       expect(result).toBe("in 3 years");
+    });
+  });
+
+  describe("formatNumberingSystem", () => {
+    it("should use the digits of the numbering system", () => {
+      expect(formatNumberingSystem(12345, "en", "arab")).toBe("١٢٬٣٤٥");
+      expect(formatNumberingSystem(2025, "zh_CN", "latn")).toBe("2,025");
+    });
+  });
+
+  describe("formatList", () => {
+    it("should join items by the rules of the language", () => {
+      expect(formatList(["a", "b", "c"], "en")).toBe("a, b, and c");
+      expect(formatList(["a", "b"], "uk")).toBe("a і b");
+    });
+
+    it("should support options", () => {
+      expect(formatList(["a", "b"], "en", { type: "disjunction" })).toBe("a or b");
     });
   });
 });

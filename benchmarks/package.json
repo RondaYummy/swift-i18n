@@ -6,12 +6,12 @@
     "start": "node index.js"
   },
   "dependencies": {
-    "esbuild": "^0.25.0",
-    "i18next": "^27.0.0",
-    "react": "^19.0.0",
-    "react-i18next": "^18.0.0",
+    "esbuild": "^0.28.2",
+    "i18next": "^27.2.17",
+    "react": "^19.3.1",
+    "react-i18next": "^18.0.5",
     "swift-i18n": "file:..",
-    "vue": "^3.5.0",
-    "vue-i18n": "^11.0.0"
+    "vue": "^3.5.48",
+    "vue-i18n": "^11.7.0"
   }
 }

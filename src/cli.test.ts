@@ -86,10 +86,19 @@ describe("run", () => {
     expect(readFileSync(out, "utf8")).toContain('"my-key": "Hi {name}";');
   });
 
+  it("prints types without --out", () => {
+    write("en.json", { hi: "Hi" });
+    expect(run(["types", join(dir, "en.json")])).toBe(0);
+    expect(output).toEqual([generateTypes({ hi: "Hi" })]);
+  });
+
   it("explains errors", () => {
     write("en.json", "{");
     expect(run(["check", dir])).toBe(2);
     expect(output.pop()).toContain("en.json");
+    write("en.json", ["not", "messages"]);
+    expect(run(["check", dir])).toBe(2);
+    expect(output.pop()).toContain("expected an object");
     expect(run(["check", dir, "--base", "de"])).toBe(2);
     expect(run(["types", join(dir, "nope.json")])).toBe(2);
     expect(run([])).toBe(2);

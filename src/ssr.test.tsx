@@ -6,11 +6,17 @@ import { renderToString as renderVue } from "vue/server-renderer";
 import { SwiftI18n } from "./i18n.js";
 import * as react from "./plugins/react-plugin.js";
 import * as vue from "./plugins/vue-plugin.js";
+import { getCookie, setCookie } from "./storages/cookie.js";
 
 const messages: Record<string, any> = { en: { hi: "Hello" }, uk: { hi: "Привіт" } };
 const loader = async (lang: string) => messages[lang];
 
 describe("server-side rendering", () => {
+  it("ignores cookies when there is no document", () => {
+    expect(getCookie("lang")).toBeNull();
+    expect(() => setCookie("lang", "uk", 1)).not.toThrow();
+  });
+
   it("runs without browser globals", () => {
     expect(typeof document).toBe("undefined");
     expect(typeof location).toBe("undefined");

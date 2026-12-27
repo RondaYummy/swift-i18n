@@ -31,6 +31,7 @@ const create = (options: Partial<Options> = {}) =>
 
 beforeEach(() => {
   localStorage.clear();
+  vi.restoreAllMocks();
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -235,6 +236,37 @@ describe("rich messages", () => {
   });
 });
 
+describe("custom compiler errors", () => {
+  it("falls back to the built-in format", async () => {
+    const i18n = create({
+      loader: async () => ({ hi: "Hello, {name}" }),
+      messageCompiler: () => {
+        throw new Error("bad syntax");
+      },
+    });
+    await i18n.init();
+    expect(i18n.t("hi", { name: "Al" })).toBe("Hello, Al");
+    expect(console.warn).toHaveBeenCalledWith(
+      '[swift-i18n] Formatter error for key "hi": bad syntax'
+    );
+  });
+});
+
+describe("options", () => {
+  it("are readable", () => {
+    const i18n = create({ fallbackLang: ["uk", "en"], supportedLangs: ["en", "uk"] });
+    expect(i18n.fallbackLang).toEqual(["uk", "en"]);
+    expect(i18n.locales).toEqual(["en", "uk"]);
+  });
+
+  it("warnOnMissing: false disables warnings", async () => {
+    const i18n = create({ warnOnMissing: false });
+    await i18n.init();
+    expect(i18n.t("nope")).toBe("nope");
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+});
+
 describe("EventEmitter", () => {
   it("supports once, off and changes during emit", () => {
     const emitter = new EventEmitter<{ x: [number] }>();
@@ -243,7 +275,7 @@ describe("EventEmitter", () => {
     emitter.once("x", (value) => calls.push(`once ${value}`)).on("x", always);
     expect(emitter.emit("x", 1)).toBe(true);
     emitter.emit("x", 2);
-    emitter.off("x", always);
+    emitter.removeListener("x", always); // the same as off()
     expect(emitter.emit("x", 3)).toBe(false);
     expect(calls).toEqual(["once 1", "always 1", "always 2"]);
   });

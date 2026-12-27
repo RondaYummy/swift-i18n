@@ -85,14 +85,17 @@ describe("Vue plugin in a real app", () => {
       namespaceLoader: async (lang, name) => ({ title: `${name} ${lang}` }),
     });
     await i18n.init();
-    app = createApp(() => {
-      const { t, n } = useI18n();
-      return h("p", `${n(1.5)} ${t("shop.title")}`);
-    });
+    let api!: ReturnType<typeof useI18n>;
+    app = createApp(
+      defineComponent(() => {
+        api = useI18n();
+        return () => h("p", `${api.n(1.5)} ${api.t("shop.title")}`);
+      })
+    );
     app.use(createVueI18n(i18n)).mount(el);
     expect(el.textContent).toBe("1.5 shop.title");
 
-    await i18n.loadNamespace("shop");
+    await api.loadNamespace("shop");
     await nextTick();
     expect(el.textContent).toBe("1.5 shop en");
 
