@@ -323,7 +323,7 @@ When the escape parameter option is enabled:
 > [!WARNING]
 > The messages themselves must come from a source you trust. This option protects against unsafe *parameters*; it is not a general HTML sanitizer. Do not put parameters inside `<script>` or `<style>` elements.
 
-Leave the option off for plain text output (`{{ t('key') }}` in Vue, `{t('key')}` in React): the framework already escapes it, and the text would be escaped twice.
+Leave the option off for plain text output in Vue templates and JSX: the framework already escapes it, and the text would be escaped twice.
 
 #### Example
 
