@@ -103,6 +103,14 @@ describe("escapeParameter", () => {
     expect(i18n.t("x", undefined, { escapeParameter: true })).toBe("<a>go</a>");
   });
 
+  it("survives entities that are not characters", async () => {
+    const i18n = await create({
+      escapeParameter: true,
+      loader: async () => ({ x: '<a href="&#x110000;javascript:alert(1)">go</a>' }),
+    });
+    expect(i18n.t("x")).toBe("<a>go</a>");
+  });
+
   it("does not let a value add attributes", async () => {
     const i18n = await create({ escapeParameter: true });
     for (const key of ["link", "bareLink"]) {

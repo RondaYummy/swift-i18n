@@ -406,7 +406,59 @@ describe("exists", () => {
   });
 });
 
+describe("incomplete setups", () => {
+  it("explains that a language cannot be loaded without a loader", async () => {
+    const initialState = { lang: "en", messages: { en: { a: "a" } }, namespaces: [] };
+    const i18n = new SwiftI18n({ defaultLang: "en", initialState });
+    await i18n.init();
+    expect(i18n.t("a")).toBe("a");
+    await expect(i18n.changeLanguage("uk")).rejects.toThrow("No loader provided");
+  });
+
+  it("treats an empty namespace as loaded", async () => {
+    const namespaceLoader = vi.fn(async () => undefined as any);
+    const i18n = create({ namespaceLoader });
+    await i18n.init();
+    await i18n.loadNamespace("shop");
+    await i18n.loadNamespace("shop");
+    expect(i18n.t("shop.title")).toBe("shop.title");
+    expect(namespaceLoader).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns only loaded languages in the state", () => {
+    expect(create({ fallbackLang: "uk" }).getState().messages).toEqual({});
+  });
+
+  it("shows the key of a missing rich message", async () => {
+    const i18n = create();
+    await i18n.init();
+    expect(i18n.rich("nope")).toEqual(["nope"]);
+    const values = { user: { toString: () => "Al" }, tag: "<b>" };
+    i18n.setMessages("en", { m: "{user} {tag}" });
+    expect(i18n.rich("m", values)).toEqual(["Al <b>"]);
+  });
+
+  it("uses defaultLang when the browser does not tell its language", () => {
+    document.cookie = "swift_i18n_lang=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    const language = vi.spyOn(navigator, "language", "get");
+    for (const value of [undefined, ""]) {
+      language.mockReturnValue(value as string);
+      const options = { defaultLang: "uk", loader: async () => ({}) };
+      expect(new SwiftI18n(options).lang).toBe("uk");
+      expect(new SwiftI18n({ ...options, supportedLangs: ["en", "uk"] }).lang).toBe("uk");
+    }
+  });
+});
+
 describe("setMessages", () => {
+  it("adds a language that was not loaded", async () => {
+    const i18n = create();
+    await i18n.init();
+    i18n.setMessages("de", { a: "a de" });
+    await i18n.changeLanguage("de");
+    expect(i18n.t("a")).toBe("a de");
+  });
+
   it("replaces messages and keeps loaded namespaces", async () => {
     const i18n = create({ namespaces: ["shop"], namespaceLoader: async () => ({ title: "Shop" }) });
     await i18n.init();

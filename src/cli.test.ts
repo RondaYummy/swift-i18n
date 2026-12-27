@@ -66,6 +66,12 @@ describe("ordinals and variants", () => {
     ]);
   });
 
+  it("accepts one text for every number", () => {
+    const { photos_one, photos_other, ...rest } = messages;
+    expect(photos_one).not.toBe(photos_other);
+    expect(compareLocales("en", { ...rest, photos: "photos: {count}" }, messages)).toEqual([]);
+  });
+
   it("allows variants that the base language does not have", () => {
     const variants = {
       ...messages,
@@ -161,7 +167,11 @@ describe("run", () => {
     write("en.json", ["not", "messages"]);
     expect(run(["check", dir])).toBe(2);
     expect(output.pop()).toContain("expected an object");
+    write("en.json", { hi: "Hi" });
+    write("notes.txt", "not a language");
+    expect(run(["check", dir])).toBe(0);
     expect(run(["check", dir, "--base", "de"])).toBe(2);
+    expect(output.pop()).toContain('No messages for the base language "de"');
     expect(run(["types", join(dir, "nope.json")])).toBe(2);
     expect(run([])).toBe(2);
     expect(run(["--wrong"])).toBe(2);

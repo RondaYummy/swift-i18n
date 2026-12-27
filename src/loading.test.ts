@@ -120,6 +120,33 @@ describe("concurrent language changes", () => {
   });
 });
 
+describe("failed requests that are not needed anymore", () => {
+  it("do not affect the language that was requested later", async () => {
+    const { loader, requests } = manualLoader();
+    const i18n = create({ loader });
+    const failed = i18n.init("uk");
+    const latest = i18n.changeLanguage("de");
+    requests.uk.reject();
+    await expect(failed).rejects.toThrow("offline");
+    requests.de.resolve();
+    await latest;
+    expect(i18n.t("hi")).toBe("Hallo");
+  });
+
+  it("do not remove a newer request for the same language", async () => {
+    const { loader, requests } = manualLoader();
+    const i18n = create({ loader });
+    const failed = i18n.load("uk");
+    const { reject } = requests.uk;
+    const latest = i18n.load("uk");
+    reject();
+    await expect(failed).rejects.toThrow("offline");
+    requests.uk.resolve();
+    await latest;
+    expect(i18n.t("hi")).toBe("Привіт");
+  });
+});
+
 describe("plural with fallbackLang", () => {
   it.each([
     ["cats", 5, "5 котів"],

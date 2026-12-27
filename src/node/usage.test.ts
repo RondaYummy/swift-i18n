@@ -1,7 +1,11 @@
 // @vitest-environment node
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as compiler from "vue/compiler-sfc";
-import { describe, expect, it } from "vitest";
-import { compareUsage, findKeys, type CodeUsage } from "./usage.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { compareUsage, findKeys, scanFiles, type CodeUsage } from "./usage.js";
 
 function find(file: string, source: string) {
   const usage: CodeUsage = { keys: [], dynamic: [], strings: new Set() };
@@ -67,6 +71,22 @@ describe("findKeys", () => {
     ]);
   });
 
+  it("does not guess what it cannot know", () => {
+    const usage = find(
+      "a.js",
+      `const { plural: many } = createApi();
+      const { t: { bind }, [name]: x, ...rest } = useI18n();
+      many("a", 1);
+      (() => t)()("b");
+      t(ready && "c");
+      t(\`x.\${ok ? "d" : "e"}\`);
+      t(1 - 2);
+      t(getKey());`
+    );
+    expect(summary(usage)).toEqual(["5 message c", "6 message x.*"]);
+    expect(usage.dynamic.map(({ line }) => line)).toEqual([7, 8]);
+  });
+
   it("reads JSX", () => {
     const usage = find(
       "a.tsx",
@@ -85,6 +105,23 @@ describe("findKeys", () => {
       "4 plural d",
       "5 ordinal e",
     ]);
+  });
+
+  it("ignores Trans without a usable keypath", () => {
+    const usage = find("a.jsx", `<><Trans /><Trans {...props} /><Trans keypath /></>;`);
+    expect(summary(usage)).toEqual([]);
+    expect(usage.dynamic).toHaveLength(1);
+  });
+
+  it("reads Vue components without a template or a language", () => {
+    expect(summary(find("a.vue", `<script>\nt("a");\n</script>`))).toEqual(["2 message a"]);
+    const template = `<template>
+  <Trans />
+  <Trans keypath />
+  <p :title="">{{ }}</p>
+  <p>{{ t("b") }}</p>
+</template>`;
+    expect(summary(find("b.vue", template))).toEqual(["5 message b"]);
   });
 
   it("reads Vue components with the lines of the file", () => {
@@ -127,6 +164,34 @@ const title: string = translate("a");
   });
 });
 
+describe("scanFiles", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "swift-i18n-usage-"));
+    writeFileSync(join(dir, "a.vue"), "<template>{{ t('a') }}</template>");
+    mkdirSync(join(dir, "nested"));
+    writeFileSync(join(dir, "nested", "b.ts"), 't("b")');
+  });
+  afterEach(() => rmSync(dir, { recursive: true }));
+
+  it("uses the Vue version of the project", () => {
+    expect(() => scanFiles([dir])).toThrow('"vue" must be installed');
+
+    const vue = join(dir, "node_modules/vue");
+    mkdirSync(vue, { recursive: true });
+    const compilerPath = createRequire(import.meta.url).resolve("vue/compiler-sfc");
+    writeFileSync(
+      join(vue, "compiler-sfc.js"),
+      `module.exports = require(${JSON.stringify(compilerPath)});`
+    );
+    expect(summary(scanFiles([dir]))).toEqual(["1 message a", "1 message b"]);
+  });
+
+  it("accepts single files", () => {
+    expect(summary(scanFiles([join(dir, "nested", "b.ts")]))).toEqual(["1 message b"]);
+  });
+});
+
 describe("compareUsage", () => {
   const messages = {
     items_one: "item",
@@ -135,7 +200,7 @@ describe("compareUsage", () => {
     place_ordinal_other: "th",
     added: "added @:who.name",
     "added@female": "added",
-    who: { name: "@:who.full", full: "Al", other: "x" },
+    who: { name: "@:who.full @:who.nobody", full: "Al", other: "x" },
     errors: { e404: "404", e500: "500" },
     menu: { home: "Home" },
     unused: "@:alsoUnused",

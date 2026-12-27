@@ -16,6 +16,8 @@ const write = (file: string, value: unknown) => {
   const content = typeof value === "string" ? value : JSON.stringify(value);
   writeFileSync(join(root, file), content);
 };
+/** File watchers merge changes that follow each other within milliseconds. */
+const pause = () => new Promise((done) => setTimeout(done, 200));
 const read = (file: string) => readFileSync(join(root, file), "utf8");
 
 function getConfig(options: Partial<SwiftI18nPluginOptions> = {}) {
@@ -45,10 +47,11 @@ beforeEach(() => {
 afterEach(async () => {
   await server?.close();
   server = undefined;
-  rmSync(root, { recursive: true, force: true });
+  // Windows may still hold the files for a moment after the server is closed
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
-describe("development server", () => {
+describe("development server", { timeout: 15_000 }, () => {
   const send = vi.fn();
   const messagesOf = (type: string) =>
     send.mock.calls.map(([payload]) => payload).filter((payload) => payload?.type === type);
@@ -65,9 +68,12 @@ describe("development server", () => {
     await server.transformRequest("/src/main.js");
     await server.transformRequest("virtual:swift-i18n");
     await server.transformRequest("/locales/uk.json");
-    await vi.waitFor(() =>
-      expect(Object.keys(server!.watcher.getWatched()).length).toBeGreaterThan(2)
-    );
+    // Changes made before Vite watches the files would be lost
+    await vi.waitFor(() => {
+      const watched = server!.watcher.getWatched();
+      expect(watched[join(root, "src")]).toContain("main.js");
+      expect(watched[join(root, "locales")]).toContain("uk.json");
+    }, 5000);
     return server;
   }
 
@@ -108,6 +114,7 @@ describe("development server", () => {
     write("locales/uk.json", "{ broken");
     await vi.waitFor(() => expect(messagesOf("error")).toHaveLength(1), 5000);
     expect(messagesOf("error")[0].err.message).toContain("uk.json");
+    await pause();
     write("locales/uk.json", { hi: "Знову" });
     await vi.waitFor(() => expect(messagesOf("custom")).toHaveLength(1), 5000);
   });
@@ -126,6 +133,46 @@ describe("development server", () => {
     write("locales/uk.json", { hi: "Вітаю" });
     await vi.waitFor(() => expect(messagesOf("full-reload")).toHaveLength(1), 5000);
     expect(messagesOf("custom")).toEqual([]);
+  });
+
+  it("reloads such an application after an error, because of the overlay", async () => {
+    write("src/main.js", 'import uk from "../locales/uk.json"; console.log(uk);');
+    await start();
+    write("locales/uk.json", "{ broken");
+    await vi.waitFor(() => expect(messagesOf("error")).toHaveLength(1), 5000);
+    await pause();
+    write("locales/uk.json", { hi: "Вітаю" });
+    await vi.waitFor(() => expect(messagesOf("full-reload").length).toBeGreaterThan(0), 5000);
+  });
+
+  it("shows an error in an added file", async () => {
+    await start();
+    write("locales/de.json", "{ broken");
+    await vi.waitFor(() => expect(messagesOf("error")).toHaveLength(1), 5000);
+    expect(messagesOf("error")[0].err.message).toContain("de.json");
+    expect(messagesOf("full-reload")).toEqual([]);
+  });
+
+  it("ignores other files", async () => {
+    write("src/other.js", "export const x = 1;");
+    write("src/main.js", 'import { x } from "./other.js"; console.log(x);');
+    await start();
+    await server!.transformRequest("/src/other.js");
+    write("locales/notes.txt", "x");
+    write("src/other.js", "export const x = 2;");
+    await vi.waitFor(() => expect(messagesOf("full-reload")).toHaveLength(1), 5000);
+    expect([...messagesOf("custom"), ...messagesOf("error")]).toEqual([]);
+    expect(logs).toEqual([]);
+  });
+
+  it("supports languages that consist only of namespaces", async () => {
+    mkdirSync(join(root, "locales/de"));
+    write("locales/de/shop.json", { title: "Laden" });
+    const { ssrLoadModule } = await start({ types: false });
+    const { options } = await ssrLoadModule("virtual:swift-i18n");
+    const i18n = new SwiftI18n({ ...options, lang: "de", namespaces: ["shop"] });
+    await i18n.init();
+    expect([i18n.t("hi"), i18n.t("shop.title")]).toEqual(["Hello", "Laden"]);
   });
 
   it("starts with broken messages", async () => {
