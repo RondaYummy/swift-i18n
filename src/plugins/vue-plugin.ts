@@ -126,7 +126,7 @@ export function useI18n() {
     ...createTranslators(context),
     i18n,
     lang: computed(() => state.lang),
-    changeLanguage: ((lang) => i18n.changeLanguage(lang)) as SwiftI18n["changeLanguage"],
+    changeLanguage: ((...args) => i18n.changeLanguage(...args)) as SwiftI18n["changeLanguage"],
     loadNamespace: ((...names) => i18n.loadNamespace(...names)) as SwiftI18n["loadNamespace"],
   };
 }

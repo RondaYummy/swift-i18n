@@ -15,7 +15,7 @@ Try it: [Vue example](https://stackblitz.com/github/RondaYummy/swift-i18n/tree/m
 
 ## Is it for you?
 
-It fits small and medium applications that load translations as JSON and care about bundle size: about 5.7 KB gzip together with the Vue or React plugin, and less if you turn off what you do not use.
+It fits small and medium applications that load translations as JSON and care about bundle size: about 5.9 KB gzip together with the Vue or React plugin, and less if you turn off what you do not use.
 
 Choose [vue-i18n](https://vue-i18n.intlify.dev/) or [i18next](https://www.i18next.com/) if you need a large ecosystem of plugins, translation-service integrations or ready-made Nuxt and Next.js modules. See the [benchmark](benchmarks/README.md) for a comparison of size and speed that you can repeat.
 

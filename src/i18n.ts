@@ -9,11 +9,12 @@ import {
   type CurrencyOptions,
   type DateInput,
 } from "./formats.js";
-import { detectLanguage, persistLang, resolveInitialLang } from "./language.js";
+import { detectLanguage, resolveInitialLang, saveLang, setPageLang } from "./language.js";
 import { toIntlLocale } from "./locale.js";
 import { parseRich, protectValues, type RichNode } from "./rich.js";
 import type {
   BundlesMap,
+  ChangeLanguageOptions,
   FallbackLang,
   Formats,
   I18nState,
@@ -59,6 +60,13 @@ interface FoundMessage {
 /** Base messages that a language lacks, put into its file by the Vite plugin. */
 const FALLBACK = "@fallback";
 
+interface LanguageRequest {
+  lang: string;
+  /** Remember the language for the next visit. */
+  save: boolean;
+  promise: Promise<void>;
+}
+
 /** What selects a variant of a message. */
 export interface MessageSelector {
   count?: number;
@@ -90,6 +98,11 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   private currentLang_: string;
   private fallback_?: FallbackLang;
   private supportedLangs_: string[];
+  private intlLocales_: Record<string, string>;
+  /** Whether languages that nobody chose are remembered too. */
+  private saveAlways_: boolean;
+  /** The current language is not remembered. */
+  private unsaved_: boolean;
   private escapeParameter_: boolean;
   private warnOnMissing_: boolean;
   private returnEmptyString_: boolean;
@@ -109,7 +122,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   private pluralRules_ = new Map<string, Intl.PluralRules>();
   private requests_ = new Map<string, Promise<LocaleBundle>>();
   /** The latest language request; an older one must not override it. */
-  private pending_?: { lang: string; promise: Promise<void> };
+  private pending_?: LanguageRequest;
 
   constructor(options?: Options) {
     super();
@@ -121,6 +134,9 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     this.loader_ = options.loader;
     this.namespaceLoader_ = options.namespaceLoader;
     this.supportedLangs_ = options.supportedLangs ?? [];
+    this.intlLocales_ = options.intlLocales ?? {};
+    this.saveAlways_ = options.persist !== "choice";
+    this.unsaved_ = !this.saveAlways_;
     this.fallback_ = options.fallbackLang;
     this.escapeParameter_ = options.escapeParameter ?? false;
     this.warnOnMissing_ = options.warnOnMissing ?? true;
@@ -141,13 +157,18 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
       initialState?.lang ??
       options.lang ??
       (this.supportedLangs_.length
-        ? detectLanguage(this.supportedLangs_, options.defaultLang)
+        ? detectLanguage(this.supportedLangs_, options.defaultLang, options.languageAliases)
         : resolveInitialLang(options.defaultLang));
     options.onCreate?.(this);
   }
 
   get lang() {
     return this.currentLang_;
+  }
+
+  /** The locale of the current language for `Intl`, see the `intlLocales` option. */
+  get intlLocale() {
+    return this.toIntl_(this.currentLang_);
   }
 
   get fallbackLang() {
@@ -191,17 +212,25 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   async init(lang?: string) {
     if (lang) this.currentLang_ = lang;
     this.found_.clear();
-    await this.request_(this.currentLang_, false);
+    await this.request_(this.currentLang_, false, this.saveAlways_);
   }
 
   /** Loads the messages (again, if they are already loaded) and switches to the language. */
   load(lang: string): Promise<void> {
-    return this.request_(lang, true);
+    return this.request_(lang, true, this.saveAlways_);
   }
 
-  async changeLanguage(lang: string) {
-    if (this.pending_?.lang === lang) return this.pending_.promise;
-    if (!this.pending_ && lang === this.currentLang_) return;
+  async changeLanguage(lang: string, options?: ChangeLanguageOptions) {
+    const save = options?.persist ?? true;
+    if (this.pending_?.lang === lang) {
+      this.pending_.save ||= save;
+      return this.pending_.promise;
+    }
+    if (!this.pending_ && lang === this.currentLang_) {
+      // A detected language becomes a choice when a user selects it
+      if (save && this.unsaved_) this.save_();
+      return;
+    }
 
     if (this.supportedLangs_.length && !this.supportedLangs_.includes(lang)) {
       if (WARNINGS)
@@ -213,9 +242,12 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
     this.emit("languageChanging", lang);
     if (this.chain_(lang).every((item) => this.isLoaded_(item))) {
-      this.activate_(lang);
+      this.activate_(lang, save);
     } else {
-      await (this.bundles_[lang] ? this.request_(lang, false) : this.load(lang));
+      const promise = this.bundles_[lang] ? this.request_(lang, false, save) : this.load(lang);
+      // `load()` itself does not know who chose the language
+      if (this.pending_?.lang === lang) this.pending_.save = save;
+      await promise;
     }
   }
 
@@ -255,14 +287,14 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     this.found_.clear();
   }
 
-  private request_(lang: string, refresh: boolean): Promise<void> {
-    const request = { lang, promise: Promise.resolve() };
+  private request_(lang: string, refresh: boolean, save: boolean): Promise<void> {
+    const request = { lang, save, promise: Promise.resolve() };
     this.pending_ = request;
     request.promise = this.fetchAndActivate_(request, refresh);
     return request.promise;
   }
 
-  private async fetchAndActivate_(request: { lang: string }, refresh: boolean) {
+  private async fetchAndActivate_(request: LanguageRequest, refresh: boolean) {
     try {
       await this.fetchChain_(request.lang, refresh);
     } catch (err) {
@@ -270,15 +302,26 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
       throw err;
     }
     // Another language was requested in the meantime: keep the messages, do not switch
-    if (this.pending_ === request) this.activate_(request.lang);
+    if (this.pending_ === request) this.activate_(request.lang, request.save);
   }
 
-  private activate_(lang: string) {
+  private activate_(lang: string, save: boolean) {
     this.pending_ = undefined;
     this.currentLang_ = lang;
     this.found_.clear();
-    persistLang(lang);
+    setPageLang(lang);
+    this.unsaved_ = true;
+    if (save) this.save_();
     this.emit("languageChanged", lang);
+  }
+
+  private save_() {
+    this.unsaved_ = false;
+    saveLang(this.currentLang_);
+  }
+
+  private toIntl_(lang: string) {
+    return toIntlLocale(this.intlLocales_[lang] ?? lang);
   }
 
   private async fetchChain_(lang: string, refresh = false) {
@@ -428,13 +471,13 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     const options = this.resolveFormat_("number", format);
     return options?.style === "currency"
       ? this.currency(value, options)
-      : formatNumber(value, this.currentLang_, options);
+      : formatNumber(value, this.intlLocale, options);
   }
 
   /** Formats a date for the current language, with options or a name from `formats.date`. */
   d(value: DateInput, format?: string | Intl.DateTimeFormatOptions): string {
     const options = this.resolveFormat_("date", format);
-    return formatDate(value, this.currentLang_, { timeZone: this.defaultTimeZone_, ...options });
+    return formatDate(value, this.intlLocale, { timeZone: this.defaultTimeZone_, ...options });
   }
 
   /** Formats an amount of money for the current language. */
@@ -444,7 +487,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     const options = typeof second === "object" ? second : third;
     const code = typeof second === "string" ? second : (options?.currency ?? this.defaultCurrency_);
     if (!code) throw new Error("No currency: pass it or set the `currency` option of swift-i18n");
-    return formatCurrency(value, code, this.currentLang_, {
+    return formatCurrency(value, code, this.intlLocale, {
       // Everyone knows the symbol of the usual currency. Besides, browsers and Node.js
       // disagree about the long one ("грн" and "₴"), which breaks hydration.
       ...(code === this.defaultCurrency_ && { currencyDisplay: "narrowSymbol" }),
@@ -455,7 +498,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
   /** Compares strings by the alphabet of the current language, for `Array.prototype.sort()`. */
   compare(a: string, b: string, options?: Intl.CollatorOptions): number {
-    return cached(Intl.Collator, this.currentLang_, options).compare(a, b);
+    return cached(Intl.Collator, this.intlLocale, options).compare(a, b);
   }
 
   /** Changes the time zone or the currency, for example when another company is opened. */
@@ -597,7 +640,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     const id = `${lang}/${ordinal}`;
     let rules = this.pluralRules_.get(id);
     if (!rules) {
-      rules = new Intl.PluralRules(toIntlLocale(lang), {
+      rules = new Intl.PluralRules(this.toIntl_(lang), {
         type: ordinal ? "ordinal" : "cardinal",
       });
       this.pluralRules_.set(id, rules);
@@ -652,7 +695,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     // --- ICU integration hook ---
     if (vars && this.messageCompiler_) {
       try {
-        const locale = toIntlLocale(lang);
+        const locale = this.toIntl_(lang);
         const template = join((name) => `{${name}}`);
         const fn = this.messageCompiler_(template, { locale, key });
         return fn({ values: vars, locale, key });

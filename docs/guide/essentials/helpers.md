@@ -98,6 +98,24 @@ clients.sort((a, b) => compare(a.name, b.name)); // Гай, Ґалаґан, Іг
 rooms.sort((a, b) => compare(a.name, b.name, { numeric: true })); // Room 9, Room 10
 ```
 
+### Another locale
+
+The name of the language is also its locale, so `en` means American formats. Choose others with `intlLocales`:
+
+```ts
+const i18n = await createSwiftI18n({
+  // ...
+  intlLocales: { en: 'en-GB' },
+});
+
+d('2026-12-31'); // "31/12/2026" instead of "12/31/2026"
+firstDayOfWeek(); // 1, Monday
+```
+
+It affects numbers, dates, money, sorting, plural forms, `useCalendar()` and the [message compiler](../advanced/format). The language itself stays `en`: in `lang`, in the names of files, in the cookie and in the `lang` attribute of the page.
+
+For the functions [below](#for-any-locale) take the current locale from the instance: `formatList(names, i18n.intlLocale)`.
+
 ### Changing the defaults
 
 When users switch between companies with different time zones or currencies, call `setDefaults` on the instance. Components update by themselves:

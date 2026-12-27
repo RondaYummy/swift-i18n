@@ -624,6 +624,7 @@ describe("incomplete setups", () => {
   it("uses defaultLang when the browser does not tell its language", () => {
     document.cookie = "swift_i18n_lang=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
     const language = vi.spyOn(navigator, "language", "get");
+    vi.spyOn(navigator, "languages", "get").mockReturnValue([]);
     for (const value of [undefined, ""]) {
       language.mockReturnValue(value as string);
       const options = { defaultLang: "uk", loader: async () => ({}) };

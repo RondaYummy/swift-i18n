@@ -51,10 +51,21 @@ By default the browser loads the application, runs it, and only then asks for th
 swiftI18n({ locales: 'src/locales', preload: true });
 ```
 
-The plugin adds a small inline script to the page. It chooses the language like the library does and starts loading its file.
+The plugin adds a small inline script to the page. It chooses the language like the library does, by the saved one and by all languages of the browser, and starts loading its file.
 
 - Do not use it with server-side rendering: the messages are already in the page.
+- Do not use it if the language comes from the address: the script does not know about it and may load another file.
 - If your Content Security Policy forbids inline scripts, the script does not run, and everything works as without it.
+
+## Similar languages
+
+Set [`languageAliases`](./ssr#similar-languages) in the plugin:
+
+```ts
+swiftI18n({ locales: 'src/locales', languageAliases: { ru: 'uk' } });
+```
+
+They become a part of `options`, so the application and the `preload` script choose the same language. If you do not use `options`, pass them to the application too.
 
 ## Smaller library
 
@@ -74,7 +85,7 @@ swiftI18n({
 | `warnings` | [Warnings](./warnings) in the console; `onMissing` still works | 0.2 KB |
 | `tError` | The [`tError()`](./errors) function | 0.2 KB |
 
-With everything turned off the library takes 4.1 KB instead of 5.6 KB.
+With everything turned off the library takes 4.3 KB instead of 5.8 KB.
 
 It affects only the build, so you still see warnings during development. If your code uses something that is turned off, the build stops with an error.
 
@@ -87,6 +98,7 @@ It affects only the build, so you still see warnings during development. If your
 | `types` | `'src/swift-i18n.d.ts'` with TypeScript | File for the generated types, or `false` |
 | `strict` | `false` | Fail `vite build` if translations are incomplete |
 | `preload` | `false` | Start loading the language together with the application, see [below](#faster-first-page) |
+| `languageAliases` | none | Languages to show instead of those that are not supported, see [above](#similar-languages) |
 | `features` | all on | Parts of the library to leave out, see [below](#smaller-library) |
 
 The file with types must be covered by `include` in `tsconfig.json`. Commit it if you check types without running Vite first, for example in CI.

@@ -45,6 +45,53 @@ const i18n = new SwiftI18n({
 
 The messages are available right away, without `init()`.
 
+## Language in the address
+
+If the address contains the language, pass it as `lang` and detect it only when it is missing:
+
+```ts
+const lang = supportedLangs.find((item) => item === params.lang) ?? detectRequestLanguage({ /* ... */ });
+```
+
+Quasar has [an option](../quasar/started#language-in-the-address) for this.
+
+## Similar languages
+
+A visitor may prefer a language that you do not have, but understand another one better than the next in the list. Set `languageAliases`:
+
+```ts
+detectRequestLanguage({
+  supportedLangs: ['en', 'uk'],
+  defaultLang: 'en',
+  languageAliases: { ru: 'uk' },
+  // ...
+});
+```
+
+- An alias keeps its place in the list: `ru, en` gives `uk`, and `en, ru` gives `en`.
+- `ru` also stands for `ru-RU` and `ru-UA`.
+- If you add `ru` to `supportedLangs` later, its alias is not used.
+
+`SwiftI18n` and `createSwiftI18n` have the same option for detection in the browser. It needs `supportedLangs`. With the Vite plugin set it [once](./vite#similar-languages).
+
+## What to remember
+
+By default the library remembers every language in a cookie and in `localStorage`, also a detected one. If you add a language later, visitors who prefer it still get the old one. To remember only what users select, set `persist`:
+
+```ts
+const i18n = new SwiftI18n({ defaultLang: 'en', supportedLangs, loader, persist: 'choice' });
+
+await i18n.init(); // remembers nothing
+await i18n.changeLanguage('uk'); // remembers
+await i18n.changeLanguage('uk', { persist: false }); // does not remember
+```
+
+Pass `{ persist: false }` when a user did not select the language on this device, for example if it comes from their account. It works with both values of the option, also in `useI18n()` and `$changeLanguage`.
+
+The cookie lives for 30 days. By default every visit extends it, and with `'choice'` only `changeLanguage()` to another language does. `localStorage` has no limit, but the server does not see it.
+
+The `lang` attribute of the page is always updated.
+
 ## Next.js (App Router)
 
 ```tsx

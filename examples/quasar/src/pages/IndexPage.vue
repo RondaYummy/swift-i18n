@@ -1,9 +1,11 @@
 <script setup>
 import { computed, ref } from "vue";
+import { useRouter } from "vue-router";
 import { useCalendar, useI18n } from "swift-i18n/vue-plugin";
 
 const { t, d, currency, compare, tError, lang, changeLanguage } = useI18n();
 const { relative, weekdays } = useCalendar();
+const router = useRouter();
 
 // The page is rendered on the server and in the browser, so the moment must be the same
 const now = "2026-12-27T10:00:00Z";
@@ -14,6 +16,11 @@ const visits = [
 ];
 const sorted = computed(() => [...visits].sort((a, b) => compare(a.name, b.name)));
 const error = ref();
+
+async function selectLanguage(code) {
+  await changeLanguage(code); // remembers the choice
+  await router.push(`/${code}`);
+}
 
 function book() {
   // An error of the API: { error: { code, details } }
@@ -28,7 +35,7 @@ function book() {
       :key="code"
       :label="code"
       :disable="code === lang"
-      @click="changeLanguage(code)"
+      @click="selectLanguage(code)"
     />
     <h1 class="text-h4">{{ t("title") }}</h1>
     <p class="week">

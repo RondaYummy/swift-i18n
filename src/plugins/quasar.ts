@@ -12,8 +12,13 @@ export interface QuasarLang {
   isoName: string;
 }
 
-export interface QuasarI18nOptions extends Options {
+export interface QuasarI18nOptions extends Omit<Options, "lang"> {
   supportedLangs: string[];
+  /**
+   * The language of the page, for example from its address. It is preferred to the saved one.
+   * If it is `undefined` or not supported, the language is detected as usual.
+   */
+  lang?: string | ((context: QuasarBootContext) => string | undefined);
   /** Texts of Quasar components: `{ uk: () => import("quasar/lang/uk.js") }`. */
   quasarLangs?: Record<string, () => Promise<{ default: QuasarLang }>>;
 }
@@ -42,22 +47,28 @@ function takePageState(): I18nState | undefined {
  * gets its own instance, and the browser continues with the language of the page.
  */
 export async function setupQuasarI18n(
-  { app, ssrContext }: QuasarBootContext,
-  { quasarLangs = {}, ...options }: QuasarI18nOptions
+  context: QuasarBootContext,
+  { quasarLangs = {}, lang: pageLang, ...options }: QuasarI18nOptions
 ): Promise<SwiftI18n> {
-  const { supportedLangs, defaultLang } = options;
+  const { app, ssrContext } = context;
+  const { supportedLangs, defaultLang, languageAliases } = options;
+  const wanted = typeof pageLang === "function" ? pageLang(context) : pageLang;
+  const lang = supportedLangs.find((item) => item === wanted);
   const i18n = new SwiftI18n(
     ssrContext
       ? {
           ...options,
-          lang: detectRequestLanguage({
-            supportedLangs,
-            defaultLang,
-            cookie: getHeader(ssrContext.req, "cookie"),
-            acceptLanguage: getHeader(ssrContext.req, "accept-language"),
-          }),
+          lang:
+            lang ??
+            detectRequestLanguage({
+              supportedLangs,
+              defaultLang,
+              languageAliases,
+              cookie: getHeader(ssrContext.req, "cookie"),
+              acceptLanguage: getHeader(ssrContext.req, "accept-language"),
+            }),
         }
-      : { ...options, initialState: takePageState() }
+      : { ...options, lang, initialState: takePageState() }
   );
 
   const { $q } = app.config.globalProperties as { $q?: any };

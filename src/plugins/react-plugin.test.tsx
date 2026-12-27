@@ -71,6 +71,19 @@ describe("React plugin", () => {
     );
   }
 
+  it("changes the language without remembering it", async () => {
+    const Provider = await createSwiftI18n(options);
+    await render(
+      <Provider>
+        <Capture />
+      </Provider>
+    );
+    await act(() => api.changeLanguage("uk", { persist: false }));
+    expect(api.t("hi")).toBe("Привіт");
+    expect(document.cookie).toContain("swift_i18n_lang=en");
+    expect(localStorage.getItem("swift_i18n_lang")).toBe("en");
+  });
+
   it("re-renders memoized components when the language changes", async () => {
     const Text = memo(function Text() {
       const { t, plural, lang, n } = useI18n();

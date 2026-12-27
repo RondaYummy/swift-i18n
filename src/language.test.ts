@@ -1,5 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from "vitest";
-import { detectLanguage, resolveInitialLang, persistLang } from "./language.js";
+import { detectLanguage, resolveInitialLang, saveLang, setPageLang } from "./language.js";
 import { LANG_KEY } from "./constants/index.js";
 import { getCookie, setCookie } from "./storages/cookie.js";
 import { lsGetLanguage, lsSetLang } from "./storages/local-storage.js";
@@ -13,6 +13,12 @@ vi.mock("./storages/local-storage", () => ({
   lsGetLanguage: vi.fn(),
   lsSetLang: vi.fn(),
 }));
+
+/** By default `language` is the first of `languages`, like in browsers. */
+function setBrowser(languages: string[] | undefined, language = languages?.[0]) {
+  Object.defineProperty(navigator, "languages", { value: languages, configurable: true });
+  Object.defineProperty(navigator, "language", { value: language, configurable: true });
+}
 
 describe("detectLanguage", () => {
   const supportedLangs = ["en", "uk", "de"];
@@ -39,7 +45,7 @@ describe("detectLanguage", () => {
   it("should return the browser language if it is supported and no cookie or local storage language is found", () => {
     vi.mocked(getCookie).mockReturnValue(null);
     vi.mocked(lsGetLanguage).mockReturnValue(null);
-    Object.defineProperty(navigator, "language", { value: "en-US", configurable: true });
+    setBrowser(["en-US"]);
     const result = detectLanguage(supportedLangs);
     expect(result).toBe("en");
   });
@@ -47,7 +53,7 @@ describe("detectLanguage", () => {
   it("should return the fallback language if no other language is detected", () => {
     vi.mocked(getCookie).mockReturnValue(null);
     vi.mocked(lsGetLanguage).mockReturnValue(null);
-    Object.defineProperty(navigator, "language", { value: "fr-FR", configurable: true });
+    setBrowser(["fr-FR"]);
     const result = detectLanguage(supportedLangs, "en");
     expect(result).toBe("en");
   });
@@ -55,9 +61,25 @@ describe("detectLanguage", () => {
   it("should return the default fallback language if none is provided and no other language is detected", () => {
     vi.mocked(getCookie).mockReturnValue(null);
     vi.mocked(lsGetLanguage).mockReturnValue(null);
-    Object.defineProperty(navigator, "language", { value: "fr-FR", configurable: true });
+    setBrowser(["fr-FR"]);
     const result = detectLanguage(supportedLangs);
     expect(result).toBe("en");
+  });
+
+  it("should go through all languages of the browser", () => {
+    vi.mocked(getCookie).mockReturnValue(null);
+    vi.mocked(lsGetLanguage).mockReturnValue(null);
+    setBrowser(["de", "pl"]);
+    expect(detectLanguage(["en", "pl"])).toBe("pl");
+    setBrowser(["pl", "de"]);
+    expect(detectLanguage(["de", "pl"])).toBe("pl");
+  });
+
+  it.each([[undefined], [[]]])("should use navigator.language if languages are %o", (languages) => {
+    vi.mocked(getCookie).mockReturnValue(null);
+    vi.mocked(lsGetLanguage).mockReturnValue(null);
+    setBrowser(languages, "pl-PL");
+    expect(detectLanguage(["en", "pl"])).toBe("pl");
   });
 });
 
@@ -98,17 +120,25 @@ describe("resolveInitialLang", () => {
   });
 });
 
-describe("persistLang", () => {
+describe("saveLang and setPageLang", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     document.documentElement.lang = "";
   });
 
-  it("should persist the language correctly to local storage, cookie, and the document element", () => {
-    const lang = "uk";
-    persistLang(lang);
-    expect(lsSetLang).toHaveBeenCalledWith(lang);
-    expect(setCookie).toHaveBeenCalledWith(LANG_KEY, lang, 30);
-    expect(document.documentElement.lang).toBe(lang);
+  it("should save the language to local storage and the cookie only", () => {
+    saveLang("uk");
+    expect(lsSetLang).toHaveBeenCalledWith("uk");
+    expect(setCookie).toHaveBeenCalledWith(LANG_KEY, "uk", 30);
+    expect(document.documentElement.lang).toBe("");
+  });
+
+  it("should set the language of the page without saving it", () => {
+    vi.mocked(setCookie).mockClear();
+    vi.mocked(lsSetLang).mockClear();
+    setPageLang("zh_CN");
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(lsSetLang).not.toHaveBeenCalled();
+    expect(setCookie).not.toHaveBeenCalled();
   });
 });

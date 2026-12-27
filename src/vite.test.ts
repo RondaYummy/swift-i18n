@@ -7,6 +7,7 @@ import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { build, createLogger, createServer, type InlineConfig, type ViteDevServer } from "vite";
 import { SwiftI18n } from "./i18n.js";
+import { detectLanguage } from "./language.js";
 import { swiftI18n, type SwiftI18nPluginOptions } from "./vite.js";
 
 // A real Vite server and real files
@@ -433,17 +434,94 @@ describe("build", () => {
     }
 
     /** Runs the script of the page and returns what it preloads. */
-    function run(html: string, language: string, { cookie = "", stored = "" } = {}) {
+    function run(html: string, language: string | string[], { cookie = "", stored = "" } = {}) {
       const { window } = new JSDOM("<head></head>", {
         url: "https://x.test/",
         runScripts: "outside-only",
       });
-      Object.defineProperty(window.navigator, "language", { value: language });
+      const languages = typeof language === "string" ? undefined : language;
+      Object.defineProperty(window.navigator, "languages", { value: languages });
+      const first = languages ? languages[0] : language;
+      Object.defineProperty(window.navigator, "language", { value: first });
       if (cookie) window.document.cookie = `swift_i18n_lang=${cookie}`;
       if (stored) window.localStorage.setItem("swift_i18n_lang", stored);
+      detected = detectIn(window);
       window.eval(/<script>([\s\S]*?)<\/script>/.exec(html)![1]);
       return window.document.querySelector("link")?.getAttribute("href");
     }
+
+    /** What the library itself chooses in the same browser. */
+    let detected: string;
+    let detectIn: (window: any) => string = () => "";
+    const useDetection = (supported: string[], aliases?: Record<string, string>) => {
+      detectIn = ({ document, navigator, localStorage }) => {
+        vi.stubGlobal("document", document);
+        vi.stubGlobal("navigator", navigator);
+        vi.stubGlobal("localStorage", localStorage);
+        const lang = detectLanguage(supported, "en", aliases);
+        vi.unstubAllGlobals();
+        return lang;
+      };
+    };
+
+    it("chooses the same language as the library", async () => {
+      const texts: Record<string, string> = {
+        en: "Hello",
+        uk: "Привіт",
+        pt_BR: "Olá",
+        "pt-PT": "Viva",
+        "zh-Hant": "你好",
+      };
+      for (const lang of ["pt_BR", "pt-PT", "zh-Hant"])
+        write(`locales/${lang}.json`, { hi: texts[lang] });
+      const languageAliases = { ru: "uk", "en-IE": "pt-PT", xx: "yy" };
+      const { html, messages } = await getPage({ preload: true, languageAliases });
+      const plain = await getPage({ preload: true });
+      const supported = ["en", "pt-PT", "pt_BR", "uk", "zh-Hant"];
+
+      const cases: [string | string[], string, { cookie?: string; stored?: string }?][] = [
+        [["de", "uk"], "uk"],
+        [["de", "uk-UA", "en"], "uk"],
+        [["ru", "en"], "uk"],
+        [["ru-RU"], "uk"],
+        [["en", "ru"], "en"],
+        [["en-IE"], "pt-PT"],
+        [["en-GB"], "en"],
+        [["xx", "uk"], "uk"],
+        [["PT-br"], "pt_BR"],
+        [["pt"], "pt-PT"],
+        [["zh-Hant-TW"], "zh-Hant"],
+        [["zh-CN"], "zh-Hant"],
+        [[], "en"],
+        ["uk-UA", "uk"],
+        [["en"], "uk", { stored: "uk" }],
+        [["uk"], "uk", { cookie: "pt" }], // only full names are saved
+        [["uk"], "en", { cookie: "ru", stored: "en" }],
+      ];
+      for (const [languages, expected, saved] of cases) {
+        useDetection(supported, languageAliases);
+        expect(run(html, languages, saved), `${languages}`).toBe(`/${messages(texts[expected])}`);
+        expect(detected, `${languages}`).toBe(expected);
+        useDetection(supported);
+        const href = run(plain.html, languages, saved);
+        expect(href, `${languages}`).toBe(`/${plain.messages(texts[detected])}`);
+      }
+    });
+
+    it("passes the aliases to the application", async () => {
+      write(
+        "src/main.js",
+        'import { options } from "virtual:swift-i18n"; window.options = options;'
+      );
+      const vite = await createServer({
+        ...getConfig({ languageAliases: { ru: "uk" } }),
+        server: { middlewareMode: true, watch: null },
+        appType: "custom",
+      });
+      const { options } = await vite.ssrLoadModule("virtual:swift-i18n");
+      await vite.close();
+      expect(options.languageAliases).toEqual({ ru: "uk" });
+    });
 
     it("loads the language of the user", async () => {
       write("locales/pt_BR.json", { hi: "Olá" });

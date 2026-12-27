@@ -4,7 +4,8 @@ import * as language from "./language.js";
 
 vi.mock("./language", () => ({
   resolveInitialLang: vi.fn(),
-  persistLang: vi.fn(),
+  saveLang: vi.fn(),
+  setPageLang: vi.fn(),
   detectLanguage: vi.fn(),
 }));
 
@@ -52,7 +53,11 @@ describe("SwiftI18n", () => {
       loader: mockLoader,
     });
     expect(i18n.lang).toBe("uk");
-    expect(language.detectLanguage).toHaveBeenCalledWith(mockSupportedLangs, mockDefaultLang);
+    expect(language.detectLanguage).toHaveBeenCalledWith(
+      mockSupportedLangs,
+      mockDefaultLang,
+      undefined
+    );
     expect(i18n.locales).toEqual(mockSupportedLangs);
   });
 

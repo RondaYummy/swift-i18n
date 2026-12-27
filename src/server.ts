@@ -10,6 +10,8 @@ export interface RequestLanguageOptions {
   cookie?: string | null;
   /** The `Accept-Language` request header. */
   acceptLanguage?: string | null;
+  /** Languages to show instead of those that are not supported: `{ ru: "uk" }`. */
+  languageAliases?: Record<string, string>;
 }
 
 function parseAcceptLanguage(header: string): string[] {
@@ -27,10 +29,11 @@ function parseAcceptLanguage(header: string): string[] {
 
 /** Chooses the language of an HTTP request: the saved cookie first, then the browser preferences. */
 export function detectRequestLanguage(options: RequestLanguageOptions): string {
-  const { supportedLangs, defaultLang, cookie, acceptLanguage } = options;
+  const { supportedLangs, defaultLang, cookie, acceptLanguage, languageAliases } = options;
   const saved = cookie ? readCookie(cookie, LANG_KEY) : null;
   if (saved && supportedLangs.includes(saved)) return saved;
-  return matchLanguage(parseAcceptLanguage(acceptLanguage ?? ""), supportedLangs) ?? defaultLang;
+  const preferred = parseAcceptLanguage(acceptLanguage ?? "");
+  return matchLanguage(preferred, supportedLangs, languageAliases) ?? defaultLang;
 }
 
 /** Serializes the state for an inline `<script>`; translations cannot close the script element. */

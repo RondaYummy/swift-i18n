@@ -2,6 +2,24 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.4.0 (2026-12-27)
+
+### Added
+
+- Quasar: `lang` option to take the language from the address of the page, on the server and in the browser
+- `intlLocales` option to format by another locale than the language: `{ en: 'en-GB' }`. `i18n.intlLocale` is the current one
+- `languageAliases` option to show another language instead of one that is not supported: `{ ru: 'uk' }`. Works in the browser, in `detectRequestLanguage()` and in the `preload` script of the Vite plugin
+- `persist: 'choice'` option to remember only the languages that users select, not the detected ones
+- `changeLanguage(lang, { persist: false })` to change the language without remembering it
+
+### Changed
+
+- **The language is detected by all languages of the browser** (`navigator.languages`), not only by the first one. For example, a browser with German and then Polish now gets Polish if German is not supported. The server already worked this way. It concerns applications with `supportedLangs` and visitors without a saved language
+
+### Fixed
+
+- Vite plugin: the `preload` script could choose another language than the library for locales such as `zh-Hant-TW`
+
 ## 2.3.0 (2026-12-27)
 
 ### Added

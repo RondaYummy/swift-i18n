@@ -53,6 +53,17 @@ describe("Vue plugin in a real app", () => {
     expect(el.textContent).toBe("Привіт, 5 речей");
   });
 
+  it("changes the language without remembering it", async () => {
+    let api!: ReturnType<typeof useI18n>;
+    app = createApp(() => h("p", (api = useI18n()).t("hi")));
+    app.use(await createSwiftI18n(options)).mount(el);
+    await api.changeLanguage("uk", { persist: false });
+    await nextTick();
+    expect(el.textContent).toBe("Привіт");
+    expect(document.cookie).toContain("swift_i18n_lang=en");
+    expect(localStorage.getItem("swift_i18n_lang")).toBe("en");
+  });
+
   it("re-renders $t and $plural when the language changes", async () => {
     app = createApp({
       render(this: any) {

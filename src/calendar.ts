@@ -139,12 +139,12 @@ export interface Calendar {
  * of `SwiftI18n`, so applications that do not use them do not load them.
  */
 export function createCalendar(i18n: SwiftI18n): Calendar {
-  const firstDayOfWeek = () => i18n.firstDay ?? getFirstDayOfWeek(i18n.lang);
+  const firstDayOfWeek = () => i18n.firstDay ?? getFirstDayOfWeek(i18n.intlLocale);
   return {
     relative: (value, options) =>
-      formatRelative(value, i18n.lang, { timeZone: i18n.timeZone, ...options }),
+      formatRelative(value, i18n.intlLocale, { timeZone: i18n.timeZone, ...options }),
     firstDayOfWeek,
-    weekdays: (style) => getWeekdays(i18n.lang, style, firstDayOfWeek()),
-    months: (style) => getMonths(i18n.lang, style),
+    weekdays: (style) => getWeekdays(i18n.intlLocale, style, firstDayOfWeek()),
+    months: (style) => getMonths(i18n.intlLocale, style),
   };
 }

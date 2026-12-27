@@ -147,6 +147,21 @@ export interface Options {
   lang?: string;
   fallbackLang?: FallbackLang;
   supportedLangs?: string[];
+  /**
+   * Languages to show instead of those that are not supported: with `{ ru: "uk" }` a browser
+   * that prefers `ru`, then `en` gets `uk`. Needs `supportedLangs`.
+   */
+  languageAliases?: Record<string, string>;
+  /**
+   * Locales for `Intl`, if they differ from the names of languages: `{ en: "en-GB" }`. They
+   * affect plural forms, numbers, dates and sorting, but not files, `lang` and the cookie.
+   */
+  intlLocales?: Record<string, string>;
+  /**
+   * When to remember the language for the next visit: `always`, also when it was detected, or
+   * only by `choice`, which means `changeLanguage()`. Default: `always`.
+   */
+  persist?: "always" | "choice";
   escapeParameter?: boolean;
   warnOnMissing?: boolean;
   /** Called once for every key that is missing in the current language, for example to report it. */
@@ -179,6 +194,11 @@ export interface Options {
   messageCompiler?: MessageCompiler;
   /** @internal Connects the instance to the development server, see `swift-i18n/vite`. */
   onCreate?: (i18n: SwiftI18n) => void;
+}
+
+export interface ChangeLanguageOptions {
+  /** `false` does not remember the language, for example if it comes from the user's account. */
+  persist?: boolean;
 }
 
 export type MessageContext = {

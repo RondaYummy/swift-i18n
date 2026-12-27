@@ -3,7 +3,7 @@
 `swift-i18n/quasar` connects the library in a boot file. It works in all modes, and with SSR it also:
 
 - creates a separate instance for every request, so users never get each other's language;
-- chooses the language by the saved cookie and the `Accept-Language` header;
+- chooses the language by [the address](#language-in-the-address), the saved cookie and the `Accept-Language` header;
 - passes the language and the messages to the browser, so nothing is loaded twice and hydration finds no differences;
 - switches the language of Quasar components and the `lang` attribute of the page.
 
@@ -50,6 +50,42 @@ const { t, changeLanguage } = useI18n();
 </script>
 ```
 
+## Language in the address
+
+If every language has its own addresses, such as `/en/prices` and `/pl/prices`, read the language from there with the `lang` option:
+
+```js
+// src/boot/i18n.js
+// Express has a path in `req.url`, and Hono has a full address
+const getLang = (url) => /^(?:\w+:\/\/[^/]+)?\/([^/?#]+)/.exec(url)?.[1];
+
+export default defineBoot(async (context) => {
+  const i18n = await setupQuasarI18n(context, {
+    ...options,
+    lang: ({ ssrContext }) => getLang(ssrContext ? ssrContext.req.url : location.href),
+    persist: 'choice',
+  });
+
+  // Links to pages in other languages
+  context.router.beforeEach(async (to) => {
+    if (to.params.lang) await i18n.changeLanguage(to.params.lang, { persist: false });
+  });
+});
+```
+
+`lang` is a string or a function that receives the parameters of the boot file. The language from it is preferred to the cookie and to the settings of the browser. If it is `undefined` or not in `supportedLangs`, as for `/prices`, the language is detected as usual.
+
+The function runs on the server and in the browser, so it must give the same result in both. With SSR the browser continues with the language of the rendered page.
+
+With [`persist: 'choice'`](../advanced/ssr#what-to-remember) a visit to `/pl/prices` does not change the saved language. Save it when a user selects a language in the menu:
+
+```js
+await changeLanguage('pl');
+await router.push('/pl/prices');
+```
+
+Routes, redirects, `hreflang` and the sitemap are up to the application.
+
 ## Outside of components
 
 `setupQuasarI18n` returns the instance. Pass it on to the code that needs it, for example to Pinia stores:
@@ -67,4 +103,4 @@ With SSR do not keep the instance in a variable of a module. The server handles 
 
 ## Caching pages
 
-One address now has several languages. If a proxy or a CDN caches the pages, send `Vary: Cookie, Accept-Language` or do not cache them.
+If the language is not in the address, one address has several languages. If a proxy or a CDN caches the pages, send `Vary: Cookie, Accept-Language` or do not cache them.

@@ -3,7 +3,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ErrorPayload, ModuleNode, Plugin, ResolvedConfig, ViteDevServer } from "vite";
 import { LANG_KEY } from "./constants/index.js";
-import { toIntlLocale } from "./locale.js";
+import { matchLanguage, normalizeLanguage } from "./locale.js";
 import {
   compareLocales,
   findLanguages,
@@ -33,6 +33,11 @@ export interface SwiftI18nPluginOptions {
    * the application. For applications without server-side rendering. Default: `false`.
    */
   preload?: boolean;
+  /**
+   * Languages to show instead of those that are not supported: `{ ru: "uk" }`. The plugin
+   * passes them to the `preload` script and to `options` of `virtual:swift-i18n`.
+   */
+  languageAliases?: Record<string, string>;
   /** Parts of the library to leave out of the build. All are on by default. */
   features?: {
     /** The `escapeParameter` option for messages that are rendered as HTML, 0.6 KB. */
@@ -62,13 +67,31 @@ const RESOLVED_ID = "\0" + VIRTUAL_ID;
 const MESSAGES_PREFIX = `${RESOLVED_ID}/`;
 const UPDATE_EVENT = "swift-i18n:update";
 
-/** Runs in the page, so it is plain old JavaScript. Chooses the language like `detectLanguage`. */
-const preloadScript = (files: Record<string, string>, base: string) =>
-  `(function(f,b){try{var c=document.cookie.match(/(?:^|; )${LANG_KEY}=([^;]+)/),n=navigator.language||"",` +
-  `l=[c&&c[1],localStorage.getItem("${LANG_KEY}"),n,n.split("-")[0],b],i=0,e;` +
-  `while(!f[l[i]])i++;e=document.createElement("link");e.rel="modulepreload";e.crossOrigin="";` +
-  `e.href=f[l[i]];document.head.appendChild(e)}catch(e){}})` +
-  `(${JSON.stringify(files).replace(/</g, "\\u003c")},${JSON.stringify(base)})`;
+/**
+ * What `matchLanguage` finds for every locale that it can tell apart. The script of the page
+ * shortens a locale until it is in the table: `uk-UA`, then `uk`.
+ */
+function getMatches(langs: string[], aliases: Record<string, string> = {}) {
+  const known = [...langs, ...Object.keys(aliases)].map(normalizeLanguage);
+  const locales = new Set([...known, ...known.map((locale) => locale.split("-")[0])]);
+  return Object.fromEntries(
+    [...locales].map((locale) => [locale, matchLanguage([locale], langs, aliases)])
+  );
+}
+
+/**
+ * Runs in the page, so it is plain old JavaScript. Chooses the language like `detectLanguage`:
+ * `f` are the files of languages, `m` is the result of `getMatches`, `b` is the base language.
+ */
+const preloadScript = (...args: [files: object, matches: object, base: string]) =>
+  `(function(f,m,b){try{var c=document.cookie.match(/(?:^|; *)${LANG_KEY}=([^;]+)/),` +
+  `u=f[c&&c[1]]||f[localStorage.getItem("${LANG_KEY}")],n=navigator.languages,i=0,p,e;` +
+  `n=n&&n.length?n:[navigator.language||""];` +
+  `for(;!u&&i<n.length;i++)for(p=n[i].replace(/_/g,"-").toLowerCase().split("-");!u&&p.length;p.pop())` +
+  `u=f[m[p.join("-")]];` +
+  `e=document.createElement("link");e.rel="modulepreload";e.crossOrigin="";` +
+  `e.href=u||f[b];document.head.appendChild(e)}catch(e){}})` +
+  `(${args.map((arg) => JSON.stringify(arg).replace(/</g, "\\u003c")).join()})`;
 
 /** Keeps types up to date, reports missing messages and updates them without a page reload. */
 export function swiftI18n(options: SwiftI18nPluginOptions): Plugin {
@@ -236,6 +259,7 @@ export const options = {
   defaultLang: ${JSON.stringify(base)},
   fallbackLang: ${isBuild ? "undefined" : JSON.stringify(base)},
   supportedLangs: ${JSON.stringify(langs)},
+  languageAliases: ${JSON.stringify(options.languageAliases)},
   loader: load,
   namespaceLoader: (lang, namespace) => load(lang + "/" + namespace),
 };
@@ -292,13 +316,10 @@ if (import.meta.hot && typeof document !== "undefined") {
           const id = chunk.facadeModuleId.slice(MESSAGES_PREFIX.length);
           if (!id.includes("/")) files[id] = prefix + chunk.fileName;
         }
-        // The browser says "pt-BR" or "pt" for the file "pt_BR"
-        for (const lang of Object.keys(files)) {
-          for (const alias of [toIntlLocale(lang), lang.split(/[-_]/)[0]])
-            files[alias] ??= files[lang];
-        }
         if (!files[base]) return undefined;
-        return [{ tag: "script", children: preloadScript(files, base), injectTo: "head-prepend" }];
+        const matches = getMatches(findLanguages(dir), options.languageAliases);
+        const children = preloadScript(files, matches, base);
+        return [{ tag: "script", children, injectTo: "head-prepend" }];
       },
     },
 

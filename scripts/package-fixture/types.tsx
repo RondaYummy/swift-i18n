@@ -8,12 +8,15 @@ import { useCalendar, useI18n as useVue } from "swift-i18n/vue-plugin";
 const i18n = new SwiftI18n({
   ...options,
   defaultLang: "en",
+  intlLocales: { en: "en-GB" },
+  languageAliases: { ru: "uk" },
+  persist: "choice",
   onMissing: ({ key, lang, usedLang }) => console.log(key, lang, usedLang),
 });
 
 const lang: string = i18n.lang;
 
-for (const { t, plural, ordinal, exists, tError, currency, n, d, compare } of [
+for (const { t, plural, ordinal, exists, tError, currency, n, d, compare, changeLanguage } of [
   i18n,
   useReact(),
   useVue(),
@@ -34,6 +37,8 @@ for (const { t, plural, ordinal, exists, tError, currency, n, d, compare } of [
     d("2026-12-27", "long"),
   ];
   texts.sort(compare);
+  void changeLanguage("uk", { persist: false });
+  void changeLanguage("uk");
 
   // @ts-expect-error unknown key
   t("common.nope");
@@ -60,7 +65,15 @@ export const element = <ReactTrans keypath="common.cart_items" count={5} />;
 export const wrong = <ReactTrans keypath="nope" />;
 
 export const quasar = (app: any) =>
-  setupQuasarI18n({ app }, { ...options, defaultLang: "en", quasarLangs: {} });
+  setupQuasarI18n(
+    { app },
+    {
+      ...options,
+      defaultLang: "en",
+      quasarLangs: {},
+      lang: ({ ssrContext }) => ssrContext?.req.url.split("/")[1],
+    }
+  );
 
 export const { relative, weekdays } = useCalendar();
 export const text: string = relative(0, { unit: "day" }) + weekdays("short")[0].name;

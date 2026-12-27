@@ -6,7 +6,11 @@ import { lsGetLanguage, lsSetLang } from "./storages/local-storage.js";
 // Node.js also defines `navigator`, so only `document` tells a browser from a server.
 const isServer = () => typeof document === "undefined";
 
-export function detectLanguage(supported: string[], fallback = "en"): string {
+export function detectLanguage(
+  supported: string[],
+  fallback = "en",
+  aliases?: Record<string, string>
+): string {
   if (isServer()) return fallback;
 
   // Cookie
@@ -20,7 +24,9 @@ export function detectLanguage(supported: string[], fallback = "en"): string {
   }
 
   // Browser
-  return matchLanguage([navigator.language ?? ""], supported) ?? fallback;
+  const { languages, language } = navigator;
+  const preferred = languages?.length ? languages : [language ?? ""];
+  return matchLanguage(preferred, supported, aliases) ?? fallback;
 }
 
 export function resolveInitialLang(defaultLang: string): string {
@@ -39,10 +45,15 @@ export function resolveInitialLang(defaultLang: string): string {
   }
 }
 
-export function persistLang(lang: string) {
+/** Remembers the language for the next visit. */
+export function saveLang(lang: string) {
   if (isServer()) return;
 
   lsSetLang(lang);
   setCookie(LANG_KEY, lang, 30);
-  document.documentElement.lang = toIntlLocale(lang);
+}
+
+/** Tells browsers and screen readers the language of the page. */
+export function setPageLang(lang: string) {
+  if (!isServer()) document.documentElement.lang = toIntlLocale(lang);
 }
