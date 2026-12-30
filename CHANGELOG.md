@@ -24,6 +24,7 @@ Check these after the update, they can change the text or the language that user
 ### Fixed
 
 - Fallback translations are remembered, so they are as fast as the others
+- CLI: on Node.js 18.3–18.10 commands without `--base` failed, because `en` was not used as the default
 
 The library is about 0.5 KB larger.
 

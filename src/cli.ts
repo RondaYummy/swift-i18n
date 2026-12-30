@@ -23,11 +23,12 @@ namespace (locales/en/checkout.json). Both can be combined.`;
 /** Runs a command and returns the exit code. */
 export function run(argv: string[]): number {
   try {
+    // No `default` of an option: Node.js has it only since 18.11
     const { positionals, values } = parseArgs({
       args: argv,
       allowPositionals: true,
       options: {
-        base: { type: "string", default: "en" },
+        base: { type: "string" },
         out: { type: "string", short: "o" },
         locales: { type: "string" },
         keep: { type: "string", multiple: true },
@@ -42,10 +43,11 @@ export function run(argv: string[]): number {
       console.log(HELP);
       return 0;
     }
-    if (command === "check" && paths[0]) return check(paths[0], values.base);
+    const baseLang = values.base ?? "en";
+    if (command === "check" && paths[0]) return check(paths[0], baseLang);
     if (command === "types" && paths[0]) return types(paths[0], values.out);
     if (command === "usage" && paths[0] && values.locales) {
-      const base = getBase(readLocales(values.locales), values.base, values.locales);
+      const base = getBase(readLocales(values.locales), baseLang, values.locales);
       return usage(scanFiles(paths, !values["no-cache"]), base, values.keep, values.strict);
     }
     console.error(HELP);
