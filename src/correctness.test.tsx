@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SwiftI18n } from "./i18n.js";
 import { getDirection, matchLanguage } from "./locale.js";
 import { createReactI18n } from "./plugins/react-plugin.js";
-import { createVueI18n, useI18n } from "./plugins/vue-plugin.js";
+import { createVueI18n, Trans as VueTrans, useI18n } from "./plugins/vue-plugin.js";
 import { detectRequestLanguage } from "./server.js";
 import { findMissingMessages, parseMessages } from "./node/locales.js";
 import { Trans } from "./plugins/react-plugin.js";
@@ -402,5 +402,75 @@ describe("missing messages of one object", () => {
   it("are kept together", () => {
     const base = { page: { title: "Title", text: "Text" } };
     expect(findMissingMessages("uk", {}, base)).toEqual(base);
+  });
+});
+
+describe("a listener that throws", () => {
+  it("does not stop the other listeners or the change of the language", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const i18n = await create();
+    const next = vi.fn();
+    i18n.on("languageChanged", () => {
+      throw new Error("broken listener");
+    });
+    i18n.on("languageChanged", next);
+    await i18n.changeLanguage("uk");
+    expect([i18n.lang, next.mock.calls]).toEqual(["uk", [["uk"]]]);
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ message: "broken listener" }));
+  });
+
+  it("added with once() can be removed with off()", async () => {
+    const i18n = await create();
+    const listener = vi.fn();
+    i18n.once("languageChanged", listener);
+    i18n.off("languageChanged", listener);
+    await i18n.changeLanguage("uk");
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe("languages named like properties of objects", () => {
+  it.each(["constructor", "toString", "__proto__", "hasOwnProperty"])(
+    "%s is loaded like any other",
+    async (lang) => {
+      const loader = vi.fn(async (name: string) => {
+        if (name === "en") return messages.en;
+        throw new Error(`no ${name}.json`);
+      });
+      const i18n = await create({
+        loader,
+        fallbackLang: { default: "en" },
+        intlLocales: { en: "en-GB" },
+      });
+      await expect(i18n.changeLanguage(lang)).rejects.toThrow(`no ${lang}.json`);
+      expect(loader).toHaveBeenCalledWith(lang);
+      expect(i18n.lang).toBe("en");
+      expect(Object.keys(i18n.allBundles)).toEqual(["en"]);
+    }
+  );
+});
+
+describe("<Trans> of Vue", () => {
+  it.each(["constructor", "toString", "valueOf"])("<%s> without a slot is text", async (tag) => {
+    const i18n = await create({ loader: async () => ({ a: `<${tag}>x</${tag}>` }) });
+    const element = document.createElement("div");
+    const app = createApp({ render: () => h(VueTrans, { keypath: "a" as never }) });
+    app.use(createVueI18n(i18n)).mount(element);
+    expect(element.textContent).toBe("x");
+    app.unmount();
+  });
+});
+
+describe("onMissing", () => {
+  it("remembers a limited number of keys", async () => {
+    const onMissing = vi.fn();
+    const i18n = await create({ onMissing, warnOnMissing: false });
+    i18n.t("first");
+    i18n.t("first");
+    expect(onMissing).toHaveBeenCalledTimes(1);
+    for (let key = 0; key < 1000; key++) i18n.t(`nope${key}`);
+    // Forgotten, so it is reported again
+    i18n.t("first");
+    expect(onMissing).toHaveBeenCalledTimes(1002);
   });
 });

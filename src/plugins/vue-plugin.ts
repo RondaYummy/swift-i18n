@@ -179,7 +179,9 @@ export const Trans = /*#__PURE__*/ defineComponent({
     const render = (nodes: RichNode[]): VNodeChild[] =>
       nodes.map((node) => {
         if (typeof node === "string") return node;
-        const slot = slots[node.tag];
+        const slot = Object.prototype.hasOwnProperty.call(slots, node.tag)
+          ? slots[node.tag]
+          : undefined;
         return slot ? slot({ content: () => render(node.children) }) : render(node.children);
       });
 

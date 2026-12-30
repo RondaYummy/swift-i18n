@@ -15,11 +15,15 @@ export class EventEmitter<Events extends { [K in keyof Events]: unknown[] }> {
       this.off(event, wrapper);
       listener(...args);
     };
+    wrapper.original = listener;
     return this.on(event, wrapper);
   }
 
   off<E extends keyof Events>(event: E, listener: (...args: Events[E]) => void): this {
-    this.registry_.get(event)?.delete(listener as Listener);
+    const listeners = this.registry_.get(event);
+    listeners?.forEach((item: Listener & { original?: unknown }) => {
+      if (item === listener || item.original === listener) listeners.delete(item);
+    });
     return this;
   }
 
@@ -29,7 +33,13 @@ export class EventEmitter<Events extends { [K in keyof Events]: unknown[] }> {
 
   emit<E extends keyof Events>(event: E, ...args: Events[E]): boolean {
     const listeners = [...(this.registry_.get(event) ?? [])];
-    listeners.forEach((listener) => listener(...args));
+    listeners.forEach((listener) => {
+      try {
+        listener(...args);
+      } catch (err) {
+        console.error(err); // the other listeners, such as the UI, must still run
+      }
+    });
     return listeners.length > 0;
   }
 }

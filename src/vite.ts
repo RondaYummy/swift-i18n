@@ -268,7 +268,7 @@ export function turnedOff(feature) {
         .join("\n");
 
       const code = `const files = {\n${files}\n};
-const load = async (id) => files[id] ? (await files[id]()).default : {};
+const load = async (id) => Object.prototype.hasOwnProperty.call(files, id) ? (await files[id]()).default : {};
 
 export const options = {
   defaultLang: ${JSON.stringify(base)},

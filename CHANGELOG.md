@@ -2,6 +2,16 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.5.2 (2026-12-30)
+
+### Fixed
+
+- An exception in an event listener made `changeLanguage()` fail and the next listeners, such as the Vue or React adapter, did not run. It is reported in the console now
+- `off()` did not remove a listener added with `once()`
+- Languages named like properties of objects, such as `constructor`, were taken for loaded ones
+- Vue `<Trans>` showed `[object Object]` for tags like `<constructor>` without a slot
+- The memory of keys reported to `onMissing` grew without a limit. It holds 1000 keys now
+
 ## 2.5.1 (2026-12-30)
 
 ### Fixed

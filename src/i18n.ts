@@ -88,6 +88,14 @@ function hasOwn(value: any, key: string): boolean {
   );
 }
 
+/** Whether `id` was not seen recently. The memory is limited, so it may forget. */
+function isNew(seen: Set<string>, id: string) {
+  if (seen.has(id)) return false;
+  if (seen.size >= 1000) seen.clear();
+  seen.add(id);
+  return true;
+}
+
 /** A key with dots may be a path through objects or a name of its own: `"a.b": "text"`. */
 function getPath(bundle: any, key: string): unknown {
   if (hasOwn(bundle, key)) return bundle[key];
@@ -174,7 +182,8 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
       ...(options.namespaces ?? []),
       ...(initialState?.namespaces ?? []),
     ]);
-    this.bundles_ = { ...initialState?.messages };
+    // Without a prototype, so that only loaded languages are found in it
+    this.bundles_ = Object.assign(Object.create(null), initialState?.messages);
     const chosen = initialState?.lang ?? options.lang;
     if (!chosen) this.rescue_ = options.defaultLang;
     this.currentLang_ =
@@ -374,7 +383,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   }
 
   private toIntl_(lang: string) {
-    return toIntlLocale(this.intlLocales_[lang] ?? lang);
+    return toIntlLocale(hasOwn(this.intlLocales_, lang) ? this.intlLocales_[lang] : lang);
   }
 
   /** Fails only without the language itself: a fallback is tried again next time. */
@@ -461,7 +470,9 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
       const fallback = this.fallback_;
       const list =
         typeof fallback === "object" && !Array.isArray(fallback)
-          ? (fallback[lang] ?? fallback.default)
+          ? hasOwn(fallback, lang)
+            ? fallback[lang]
+            : fallback.default
           : fallback;
       chain = [...new Set([lang].concat(list ?? []))];
       this.chains_.set(lang, chain);
@@ -596,10 +607,9 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   }
 
   private warn_(msg: string) {
-    if (!WARNINGS || !this.warnOnMissing_ || this.warned_.has(msg)) return;
-    if (this.warned_.size >= 1000) this.warned_.clear();
-    this.warned_.add(msg);
-    console.warn("[swift-i18n] " + msg);
+    if (WARNINGS && this.warnOnMissing_ && isNew(this.warned_, msg)) {
+      console.warn("[swift-i18n] " + msg);
+    }
   }
 
   private isUsable_(value: unknown): value is string {
@@ -695,8 +705,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     const lang = this.currentLang_;
     const id = `${lang}/${key}`;
     // Before the first load every key is missing, which is not a mistake
-    if (!this.onMissing_ || !this.bundles_[lang] || this.reported_.has(id)) return;
-    this.reported_.add(id);
+    if (!this.onMissing_ || !this.bundles_[lang] || !isNew(this.reported_, id)) return;
     const missing: MissingMessage = { key, lang, usedLang };
     try {
       this.onMissing_(missing);
