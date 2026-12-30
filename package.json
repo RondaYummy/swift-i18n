@@ -1,6 +1,6 @@
 {
   "name": "swift-i18n",
-  "version": "2.4.1",
+  "version": "2.5.0",
   "description": "Small type-safe i18n library for Vue 3, React and plain JavaScript",
   "type": "module",
   "main": "dist/index.js",
