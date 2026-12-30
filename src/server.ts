@@ -8,6 +8,8 @@ export interface RequestLanguageOptions {
   defaultLang: string;
   /** The `Cookie` request header. */
   cookie?: string | null;
+  /** The name of the cookie, if the `storage` option of the application changes it. */
+  cookieName?: string;
   /** The `Accept-Language` request header. */
   acceptLanguage?: string | null;
   /** Languages to show instead of those that are not supported: `{ ru: "uk" }`. */
@@ -36,7 +38,7 @@ function parseAcceptLanguage(header: string): string[] {
 /** Chooses the language of an HTTP request: the saved cookie first, then the browser preferences. */
 export function detectRequestLanguage(options: RequestLanguageOptions): string {
   const { supportedLangs, defaultLang, cookie, acceptLanguage, languageAliases } = options;
-  const saved = cookie ? readCookie(cookie, LANG_KEY) : null;
+  const saved = cookie ? readCookie(cookie, options.cookieName ?? LANG_KEY) : null;
   if (saved && supportedLangs.includes(saved)) return saved;
   const preferred = parseAcceptLanguage(acceptLanguage ?? "");
   return matchLanguage(preferred, supportedLangs, languageAliases) ?? defaultLang;

@@ -551,6 +551,36 @@ describe("build", () => {
       expect(run(html, "uk", { cookie: "zz" })).toBe(uk);
     });
 
+    it("follows the script of a locale", async () => {
+      write("locales/zh-CN.json", { hi: "简体" });
+      write("locales/zh-TW.json", { hi: "繁體" });
+      const { html, messages } = await getPage({ preload: true });
+      const [simplified, traditional] = ["简体", "繁體"].map((text) => `/${messages(text)}`);
+      for (const locale of ["zh-HK", "zh-Hant-HK", "zh-MO", "zh-Hant"]) {
+        expect(run(html, locale), locale).toBe(traditional);
+      }
+      for (const locale of ["zh", "zh-SG", "zh-Hans-CN"]) {
+        expect(run(html, locale), locale).toBe(simplified);
+      }
+    });
+
+    it.each([
+      ["another name", "app.lang", "uk"],
+      ["no saved language", false, "en"],
+    ] as const)("reads the saved language by `storageKey`: %s", async (_, storageKey, lang) => {
+      const { html, messages } = await getPage({ preload: true, storageKey });
+      const href = run(html, "en", { cookie: "uk", stored: "uk" });
+      expect(href).toBe(`/${messages("Hello")}`);
+      const name = storageKey || "swift_i18n_lang";
+      const page = html.replace(
+        "<head>",
+        `<head><script>localStorage.setItem("${name}","uk")</script>`
+      );
+      const { window } = new JSDOM(page, { url: "https://x.test/", runScripts: "dangerously" });
+      const preloaded = window.document.querySelector("link")?.getAttribute("href");
+      expect(preloaded).toBe(`/${messages(lang === "uk" ? "Привіт" : "Hello")}`);
+    });
+
     it("supports a base path", async () => {
       const cdn = await getPage({ preload: true }, { base: "https://cdn.test/app/" });
       expect(run(cdn.html, "uk")).toBe(`https://cdn.test/app/${cdn.messages("Привіт")}`);

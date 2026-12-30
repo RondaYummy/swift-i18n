@@ -141,6 +141,12 @@ export interface MissingMessage {
   usedLang?: string;
 }
 
+/** A storage of the application for the chosen language. */
+export interface LangStorage {
+  get(): string | null | undefined;
+  set(lang: string): void;
+}
+
 export interface Options {
   defaultLang: string;
   /** Sets the language explicitly, without detecting it. Use it for server-side rendering. */
@@ -162,6 +168,20 @@ export interface Options {
    * only by `choice`, which means `changeLanguage()`. Default: `always`.
    */
   persist?: "always" | "choice";
+  /**
+   * Where to remember the language: a name for the cookie and the `localStorage` key
+   * (default: `swift_i18n_lang`), your own storage, or `false` to not remember it.
+   */
+  storage?: false | string | LangStorage;
+  /** Set `<html lang>` when the language changes. Default: `true`. */
+  htmlLang?: boolean;
+  /** Set `<html dir>` to `rtl` or `ltr` when the language changes. Default: `false`. */
+  htmlDir?: boolean;
+  /**
+   * Surround text values with Unicode isolation marks, so that a phone number or a Latin
+   * name does not reorder a right-to-left sentence. Not used with `messageCompiler`.
+   */
+  isolate?: boolean;
   escapeParameter?: boolean;
   warnOnMissing?: boolean;
   /** Called once for every key that is missing in the current language, for example to report it. */

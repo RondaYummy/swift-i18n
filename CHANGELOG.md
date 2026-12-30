@@ -2,6 +2,31 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.5.0 (2026-12-30)
+
+### Changed behaviour
+
+Check these after the update, they can change the text or the language that users see:
+
+- `plural()` uses the `_zero` form for a count of `0` in every language that has such a key, not only in languages with a plural form for zero
+- A locale without an exact match is matched by its script: `zh-HK` and `zh-Hant` choose `zh-TW` instead of `zh-CN`, `sr-Latn-RS` chooses `sr-Latn`, and `no` chooses `nb`
+- A key with dots that exists as it is, such as `"a.b": "text"`, is found now. Before, only nested objects were searched
+- `messageCompiler` is called also for messages without variables, once for each message and language. ICU syntax, such as apostrophes, works the same in all messages
+- Each warning is printed once and not on every render
+
+### Added
+
+- `i18n.dir` and the `htmlDir`, `htmlLang` and `isolate` options for right-to-left languages
+- `storage` option: another name of the saved language, your own storage, or none. The Vite plugin has `storageKey`, and `detectRequestLanguage()` has `cookieName`
+- `dispose()` of the Vue plugin and of the React provider. Vue 3.5 calls it when the application is unmounted
+- Tests on Windows and Linux, with the oldest supported Vue and React, on Node.js 18 and 20, and end-to-end tests in a browser. A release is published only if they pass
+
+### Fixed
+
+- Fallback translations are remembered, so they are as fast as the others
+
+The library is about 0.5 KB larger.
+
 ## 2.4.1 (2026-12-30)
 
 ### Fixed

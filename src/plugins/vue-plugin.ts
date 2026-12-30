@@ -85,12 +85,31 @@ export function createVueI18n(i18n: SwiftI18n) {
     // A new object, so that new messages of the same language also trigger an update
     state.bundles = { ...i18n.allBundles };
   };
-  i18n.on("languageChanged", update);
-  i18n.on("messagesChanged", update);
+  // A listener is added once, however many times this is called
+  const subscribe = () => {
+    i18n.on("languageChanged", update);
+    i18n.on("messagesChanged", update);
+  };
+  /** Detaches from the instance, if the instance lives longer than the application. */
+  const dispose = () => {
+    i18n.off("languageChanged", update);
+    i18n.off("messagesChanged", update);
+  };
+  subscribe();
+  let apps = 0;
 
   return {
     i18n,
+    dispose,
     install(app: App) {
+      subscribe();
+      update();
+      apps++;
+      // Vue 3.5 tells when an application is unmounted
+      (app as App & { onUnmount?: (callback: () => void) => void }).onUnmount?.(() => {
+        if (!--apps) dispose();
+      });
+
       const context: I18nContext = { i18n, state: readonly(state) };
       app.provide(I18N_SYMBOL, context);
 

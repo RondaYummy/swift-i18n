@@ -19,6 +19,7 @@
     "prepack": "npm run build",
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test -c e2e",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
@@ -51,6 +52,7 @@
   "devDependencies": {
     "@babel/parser": "^7.29.0",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^24.19.5",
     "@types/react": "^19.1.11",

@@ -16,6 +16,7 @@ const lang = detectRequestLanguage({
   defaultLang: 'en',
   cookie: request.headers.get('cookie'),
   acceptLanguage: request.headers.get('accept-language'),
+  // cookieName: 'my_lang', if the `storage` option changes it
 });
 
 // Servers usually work in UTC, so set the time zone of your users
@@ -30,7 +31,7 @@ const script = `<script>window.__I18N__ = ${serializeState(i18n.getState())}</sc
 
 Always use `serializeState` for inline scripts. `JSON.stringify` alone lets a message with `</script>` break out of the script.
 
-Set the language of the page too: `<html lang="uk">`.
+Set the language of the page too: `<html lang="uk">`, and for right-to-left languages the direction: `<html lang="ar" dir={i18n.dir}>`.
 
 ## Browser
 
@@ -54,6 +55,10 @@ const lang = supportedLangs.find((item) => item === params.lang) ?? detectReques
 ```
 
 Quasar has [an option](../quasar/started#language-in-the-address) for this.
+
+## How a language is chosen
+
+The languages of the visitor are tried in their order. For each one an exact match is preferred, then a more general one (`uk-UA` gives `uk`), then the same language of another region (`pt` gives `pt-BR`). Among regions the one with the same script wins: `zh-HK` gives `zh-TW` rather than `zh-CN`, and `sr-Latn-RS` gives `sr-Latn`. The old names `iw`, `in` and `no` mean `he`, `id` and `nb`.
 
 ## Similar languages
 
@@ -90,7 +95,31 @@ Pass `{ persist: false }` when a user did not select the language on this device
 
 The cookie lives for 30 days. By default every visit extends it, and with `'choice'` only `changeLanguage()` to another language does. `localStorage` has no limit, but the server does not see it.
 
-The `lang` attribute of the page is always updated.
+The `lang` attribute of the page is updated, unless you set `htmlLang: false`. The `dir` attribute is updated only with `htmlDir: true`.
+
+## Where to remember
+
+The `storage` option changes the name of the cookie and of the `localStorage` key, replaces both with your own storage, or turns remembering off:
+
+```ts
+new SwiftI18n({ defaultLang: 'en', loader, storage: 'my_lang' });
+new SwiftI18n({ defaultLang: 'en', loader, storage: { get: () => settings.lang, set: (lang) => (settings.lang = lang) } });
+new SwiftI18n({ defaultLang: 'en', loader, storage: false });
+```
+
+`get()` is synchronous. On the server pass the same name to `detectRequestLanguage` as `cookieName`; with your own storage, pass the saved language as `lang`. With the Vite plugin and `preload` set [`storageKey`](./vite#options).
+
+## When the instance lives longer than the application
+
+The Vue plugin and the React provider listen to the instance. If it is shared and outlives them, for example in micro-frontends or tests, detach them:
+
+```ts
+const plugin = createVueI18n(i18n);
+plugin.dispose(); // Vue 3.5 does it itself when the application is unmounted
+
+const I18nProvider = createReactI18n(i18n);
+I18nProvider.dispose();
+```
 
 ## Next.js (App Router)
 

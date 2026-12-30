@@ -62,10 +62,16 @@ export function createReactI18n(i18n: SwiftI18n) {
   };
   const getSnapshot = () => api;
 
-  return function I18nProvider({ children }: { children?: ReactNode }) {
+  function I18nProvider({ children }: { children?: ReactNode }) {
     const value = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
     return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+  }
+  /** Detaches from the instance, if the instance lives longer than the provider. */
+  I18nProvider.dispose = () => {
+    i18n.off("languageChanged", update);
+    i18n.off("messagesChanged", update);
   };
+  return I18nProvider;
 }
 
 export function useI18n(): I18nApi {

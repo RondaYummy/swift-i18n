@@ -10,3 +10,7 @@ temp
 debug.log
 **/.vitepress/cache
 **/.vitepress/.temp
+.smoke
+.vite5
+e2e/.dist
+e2e/.results

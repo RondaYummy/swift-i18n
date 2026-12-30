@@ -31,7 +31,7 @@ const i18n = await createSwiftI18n({
 });
 ```
 
-- It is called once per key and language, no matter how many times the component renders.
+- It is called once per key and language, no matter how many times the component renders. A warning in the console is printed once too.
 - `usedLang` is the fallback language that was used, or `undefined` if the user sees the key.
 - It works even with `warnOnMissing: false`.
 - Load a [namespace](./namespaces) before you use its keys, or they are reported too.

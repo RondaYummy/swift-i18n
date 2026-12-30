@@ -1,6 +1,8 @@
-import { act, memo, StrictMode, useEffect, type ReactNode } from "react";
+import * as React from "react";
+import { memo, StrictMode, useEffect, type ReactNode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
+import * as TestUtils from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SwiftI18n } from "../i18n.js";
 import {
@@ -12,6 +14,8 @@ import {
   type I18nApi,
 } from "./react-plugin.js";
 
+// React before 18.3 has `act` only in the test utilities
+const act: typeof React.act = (React as any).act ?? TestUtils.act;
 // Real React, no mocks: these tests check what the user sees in the DOM.
 const messages: Record<string, any> = {
   en: {

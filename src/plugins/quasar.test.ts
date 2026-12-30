@@ -86,6 +86,34 @@ describe("on the server", () => {
   });
 });
 
+describe("options of the page and of the storage", () => {
+  const request = {
+    headers: { cookie: "app.lang=uk; swift_i18n_lang=pl", "accept-language": "en" },
+  };
+
+  it.each([
+    ["another name of the cookie", "app.lang", "uk"],
+    ["no storage", false, "en"],
+    ["a storage of the application", { get: () => "uk", set: () => {} }, "en"],
+  ] as const)("%s", async (_, storage, lang) => {
+    const { ssrContext } = createRequest(request);
+    const i18n = await setupQuasarI18n(createContext(ssrContext), { ...options, storage });
+    expect(i18n.lang).toBe(lang);
+  });
+
+  it("adds the direction and leaves the language of the page if asked", async () => {
+    const { ssrContext, finish } = createRequest({ headers: {} });
+    ssrContext._meta.htmlAttrs = "lang=en-US dir=rtl";
+    await setupQuasarI18n(createContext(ssrContext), {
+      ...options,
+      htmlDir: true,
+      htmlLang: false,
+    });
+    finish();
+    expect(ssrContext._meta.htmlAttrs).toBe('lang=en-US dir="ltr"');
+  });
+});
+
 describe("the language from the address", () => {
   const fromAddress = vi.fn(
     ({ ssrContext }: QuasarBootContext) =>

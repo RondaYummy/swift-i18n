@@ -3,16 +3,16 @@ import { build } from "esbuild";
 import { gzipSync } from "node:zlib";
 
 const limits = {
-  "swift-i18n (core)": ["export { SwiftI18n } from './dist/index.js'", 5.5],
+  "swift-i18n (core)": ["export { SwiftI18n } from './dist/index.js'", 6.1],
   "swift-i18n/vue-plugin": [
     "export { createSwiftI18n, useI18n } from './dist/plugins/vue-plugin.js'",
-    6.0,
+    6.6,
   ],
   "swift-i18n/react-plugin": [
     "export { createSwiftI18n, useI18n } from './dist/plugins/react-plugin.js'",
-    5.9,
+    6.5,
   ],
-  "swift-i18n/vue-plugin with everything": ["export * from './dist/plugins/vue-plugin.js'", 7.1],
+  "swift-i18n/vue-plugin with everything": ["export * from './dist/plugins/vue-plugin.js'", 7.7],
 };
 
 for (const [name, [contents, limit]] of Object.entries(limits)) {

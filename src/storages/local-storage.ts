@@ -1,16 +1,16 @@
 import { LANG_KEY } from "../constants/index.js";
 
-export function lsSetLang(lang: string) {
+export function lsSetLang(lang: string, key = LANG_KEY) {
   try {
-    localStorage.setItem(LANG_KEY, lang);
+    localStorage.setItem(key, lang);
   } catch (error) {
     console.error(error);
   }
 }
 
-export function lsGetLanguage(): string | null {
+export function lsGetLanguage(key = LANG_KEY): string | null {
   try {
-    return localStorage.getItem(LANG_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }

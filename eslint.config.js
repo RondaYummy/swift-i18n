@@ -12,6 +12,9 @@ export default tseslint.config(
       "examples",
       "benchmarks/node_modules",
       ".package-check",
+      ".smoke",
+      ".vite5",
+      "e2e/{.dist,.results}",
     ],
   },
   js.configs.recommended,
@@ -29,9 +32,15 @@ export default tseslint.config(
     rules: { "react-hooks/rules-of-hooks": "error", "react-hooks/exhaustive-deps": "error" },
   },
   {
-    files: ["scripts/**", "benchmarks/**"],
+    files: ["scripts/**", "benchmarks/**", "e2e/**"],
     languageOptions: {
-      globals: { console: "readonly", process: "readonly", performance: "readonly" },
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        performance: "readonly",
+        document: "readonly",
+        URL: "readonly",
+      },
     },
   },
   prettier

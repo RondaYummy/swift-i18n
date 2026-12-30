@@ -51,7 +51,9 @@ export async function setupQuasarI18n(
   { quasarLangs = {}, lang: pageLang, ...options }: QuasarI18nOptions
 ): Promise<SwiftI18n> {
   const { app, ssrContext } = context;
-  const { supportedLangs, defaultLang, languageAliases } = options;
+  const { supportedLangs, defaultLang, languageAliases, storage } = options;
+  // With another storage or without one the server cannot know the choice from a cookie
+  const fromCookie = storage === undefined || typeof storage === "string";
   const wanted = typeof pageLang === "function" ? pageLang(context) : pageLang;
   const lang = supportedLangs.find((item) => item === wanted);
   const i18n = new SwiftI18n(
@@ -64,7 +66,8 @@ export async function setupQuasarI18n(
               supportedLangs,
               defaultLang,
               languageAliases,
-              cookie: getHeader(ssrContext.req, "cookie"),
+              cookie: fromCookie ? getHeader(ssrContext.req, "cookie") : null,
+              cookieName: typeof storage === "string" ? storage : undefined,
               acceptLanguage: getHeader(ssrContext.req, "accept-language"),
             }),
         }
@@ -88,8 +91,14 @@ export async function setupQuasarI18n(
       const state = serializeState(i18n.getState());
       meta.headTags += `<script type="application/json" id="${STATE_ID}">${state}</script>`;
       // The pack sets the attribute too, but there may be no pack for the language
-      const lang = `lang="${toIntlLocale(i18n.lang)}"`;
-      meta.htmlAttrs = `${(meta.htmlAttrs ?? "").replace(/(^|\s)lang=\S+/, "")} ${lang}`.trim();
+      const attributes = [
+        ...(options.htmlLang === false ? [] : [["lang", toIntlLocale(i18n.lang)]]),
+        ...(options.htmlDir ? [["dir", i18n.dir]] : []),
+      ];
+      for (const [name, value] of attributes) {
+        const others = (meta.htmlAttrs ?? "").replace(new RegExp(`(^|\\s)${name}=\\S+`), "");
+        meta.htmlAttrs = `${others} ${name}="${value}"`.trim();
+      }
     });
   } else {
     i18n.on("languageChanged", updateQuasar);

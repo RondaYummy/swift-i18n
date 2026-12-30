@@ -107,6 +107,6 @@ Hello John, you have 5 messages
 
 ## Notes
 
-- The compiler is called only when variables are passed.
+- The compiler is called once for each message and language, and the function that it returns is reused. It is called also for messages without variables, then `values` is empty. So the syntax of your format, for example apostrophes of ICU, works the same in every message.
 - `locale` is the language of the message. It differs from the current language when a fallback is used. If the language has a locale in [`intlLocales`](../essentials/helpers#another-locale), `locale` is that one: `en-GB` for `en`.
 - For [components in messages](./trans) create `IntlMessageFormat` with `ignoreTag: true`, so that it leaves the tags to swift-i18n.

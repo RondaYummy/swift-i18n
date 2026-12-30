@@ -82,10 +82,10 @@ swiftI18n({
 | --- | --- | --: |
 | `html` | The [`escapeParameter`](./escape) option for messages rendered as HTML | 0.6 KB |
 | `trans` | The [`<Trans>`](./trans) component | 0.3 KB |
-| `warnings` | [Warnings](./warnings) in the console; `onMissing` still works | 0.2 KB |
-| `tError` | The [`tError()`](./errors) function | 0.2 KB |
+| `warnings` | [Warnings](./warnings) in the console; `onMissing` still works | 0.3 KB |
+| `tError` | The [`tError()`](./errors) function | 0.3 KB |
 
-With everything turned off the library takes 4.3 KB instead of 5.8 KB.
+With everything turned off the library takes 4.9 KB instead of 6.5 KB.
 
 It affects only the build, so you still see warnings during development. If your code uses something that is turned off, the build stops with an error.
 
@@ -99,6 +99,7 @@ It affects only the build, so you still see warnings during development. If your
 | `strict` | `false` | Fail `vite build` if translations are incomplete |
 | `preload` | `false` | Start loading the language together with the application, see [below](#faster-first-page) |
 | `languageAliases` | none | Languages to show instead of those that are not supported, see [above](#similar-languages) |
+| `storageKey` | `swift_i18n_lang` | The name under which the [language is remembered](./ssr#where-to-remember), or `false`. It becomes `storage` in `options` |
 | `features` | all on | Parts of the library to leave out, see [below](#smaller-library) |
 
 The file with types must be covered by `include` in `tsconfig.json`. Commit it if you check types without running Vite first, for example in CI.

@@ -128,7 +128,7 @@ describe("saveLang and setPageLang", () => {
 
   it("should save the language to local storage and the cookie only", () => {
     saveLang("uk");
-    expect(lsSetLang).toHaveBeenCalledWith("uk");
+    expect(lsSetLang).toHaveBeenCalledWith("uk", LANG_KEY);
     expect(setCookie).toHaveBeenCalledWith(LANG_KEY, "uk", 30);
     expect(document.documentElement.lang).toBe("");
   });

@@ -32,6 +32,18 @@ plural('common.items', 3); // "3 items" | "3 речі"
 plural('common.items', 5); // "5 items" | "5 речей"
 ```
 
+For a count of `0` the `_zero` form is used in every language, also in those where zero has no plural form of its own:
+
+```json
+{
+  "cart_zero": "Your cart is empty",
+  "cart_one": "{count} item",
+  "cart_other": "{count} items"
+}
+```
+
+Positions do not have it: `ordinal()` follows only the rules of the language.
+
 If the form is missing, the key without a form (`common.items`) is used, and then the [fallback language](./fallbacking) with its own rules. The [CLI](../advanced/cli) finds missing forms.
 
 ## Positions: 1st, 2nd, 3rd

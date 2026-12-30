@@ -7,6 +7,7 @@ vi.mock("./language", () => ({
   saveLang: vi.fn(),
   setPageLang: vi.fn(),
   detectLanguage: vi.fn(),
+  createStorage: vi.fn(),
 }));
 
 const mockDefaultLang = "en";
@@ -41,7 +42,7 @@ describe("SwiftI18n", () => {
   it("should initialize with default options and resolve initial language", () => {
     const i18n = new SwiftI18n({ defaultLang: mockDefaultLang, loader: mockLoader });
     expect(i18n.lang).toBe(mockDefaultLang);
-    expect(language.resolveInitialLang).toHaveBeenCalledWith(mockDefaultLang);
+    expect(language.resolveInitialLang).toHaveBeenCalledWith(mockDefaultLang, undefined);
     expect(i18n.locales.length).toBe(0);
   });
 
@@ -56,6 +57,7 @@ describe("SwiftI18n", () => {
     expect(language.detectLanguage).toHaveBeenCalledWith(
       mockSupportedLangs,
       mockDefaultLang,
+      undefined,
       undefined
     );
     expect(i18n.locales).toEqual(mockSupportedLangs);

@@ -16,7 +16,8 @@ export function setCookie(name: string, value: string, days: number) {
 
 /** Reads a value from a `Cookie` header or `document.cookie`. */
 export function readCookie(cookies: string, name: string): string | null {
-  const match = cookies.match(new RegExp("(?:^|; *)" + name + "=([^;]+)"));
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = cookies.match(new RegExp("(?:^|; *)" + escaped + "=([^;]+)"));
   if (!match) return null;
   try {
     return decodeURIComponent(match[1]);

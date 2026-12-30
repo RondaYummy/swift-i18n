@@ -19,7 +19,7 @@ A small i18n library for Vue 3, React and plain JavaScript: type-safe keys and v
 
 ## When to choose it
 
-It fits small and medium applications that load translations as JSON and care about bundle size: about 5.9 KB gzip together with the Vue or React plugin.
+It fits small and medium applications that load translations as JSON and care about bundle size: about 6.5 KB gzip together with the Vue or React plugin.
 
 Choose [vue-i18n](https://vue-i18n.intlify.dev/) or [i18next](https://www.i18next.com/) if you need a large ecosystem of plugins, translation-service integrations or ready-made Nuxt and Next.js modules. The [benchmark](https://github.com/RondaYummy/swift-i18n/tree/main/benchmarks) compares size and speed, and you can repeat it.
 

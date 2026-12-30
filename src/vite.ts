@@ -38,6 +38,11 @@ export interface SwiftI18nPluginOptions {
    * passes them to the `preload` script and to `options` of `virtual:swift-i18n`.
    */
   languageAliases?: Record<string, string>;
+  /**
+   * The name under which the language is remembered, or `false` to not remember it. The
+   * plugin passes it to the `preload` script and to `options` of `virtual:swift-i18n`.
+   */
+  storageKey?: string | false;
   /** Parts of the library to leave out of the build. All are on by default. */
   features?: {
     /** The `escapeParameter` option for messages that are rendered as HTML, 0.6 KB. */
@@ -67,13 +72,21 @@ const RESOLVED_ID = "\0" + VIRTUAL_ID;
 const MESSAGES_PREFIX = `${RESOLVED_ID}/`;
 const UPDATE_EVENT = "swift-i18n:update";
 
+/** Locales that are matched by their script or an old name, which shortening cannot do. */
+const SCRIPT_LOCALES =
+  "zh-cn zh-sg zh-tw zh-hk zh-mo zh-hans zh-hant sr-latn sr-cyrl sr-me iw in no".split(" ");
+
 /**
  * What `matchLanguage` finds for every locale that it can tell apart. The script of the page
  * shortens a locale until it is in the table: `uk-UA`, then `uk`.
  */
 function getMatches(langs: string[], aliases: Record<string, string> = {}) {
   const known = [...langs, ...Object.keys(aliases)].map(normalizeLanguage);
-  const locales = new Set([...known, ...known.map((locale) => locale.split("-")[0])]);
+  const locales = new Set([
+    ...known,
+    ...known.map((locale) => locale.split("-")[0]),
+    ...SCRIPT_LOCALES,
+  ]);
   return Object.fromEntries(
     [...locales].map((locale) => [locale, matchLanguage([locale], langs, aliases)])
   );
@@ -81,11 +94,13 @@ function getMatches(langs: string[], aliases: Record<string, string> = {}) {
 
 /**
  * Runs in the page, so it is plain old JavaScript. Chooses the language like `detectLanguage`:
- * `f` are the files of languages, `m` is the result of `getMatches`, `b` is the base language.
+ * `f` are the files of languages, `m` is the result of `getMatches`, `b` is the base language,
+ * `k` is the name of the saved language, or an empty string.
  */
-const preloadScript = (...args: [files: object, matches: object, base: string]) =>
-  `(function(f,m,b){try{var c=document.cookie.match(/(?:^|; *)${LANG_KEY}=([^;]+)/),` +
-  `u=f[c&&c[1]]||f[localStorage.getItem("${LANG_KEY}")],n=navigator.languages,i=0,p,e;` +
+const preloadScript = (...args: [files: object, matches: object, base: string, key: string]) =>
+  `(function(f,m,b,k){try{var c=k&&document.cookie.match(new RegExp("(?:^|; *)"+` +
+  `k.replace(/[.*+?^$\{}()|[\\]\\\\]/g,"\\\\$&")+"=([^;]+)")),` +
+  `u=f[c&&c[1]]||f[k&&localStorage.getItem(k)],n=navigator.languages,i=0,p,e;` +
   `n=n&&n.length?n:[navigator.language||""];` +
   `for(;!u&&i<n.length;i++)for(p=n[i].replace(/_/g,"-").toLowerCase().split("-");!u&&p.length;p.pop())` +
   `u=f[m[p.join("-")]];` +
@@ -260,6 +275,7 @@ export const options = {
   fallbackLang: ${isBuild ? "undefined" : JSON.stringify(base)},
   supportedLangs: ${JSON.stringify(langs)},
   languageAliases: ${JSON.stringify(options.languageAliases)},
+  storage: ${JSON.stringify(options.storageKey)},
   loader: load,
   namespaceLoader: (lang, namespace) => load(lang + "/" + namespace),
 };
@@ -318,7 +334,8 @@ if (import.meta.hot && typeof document !== "undefined") {
         }
         if (!files[base]) return undefined;
         const matches = getMatches(findLanguages(dir), options.languageAliases);
-        const children = preloadScript(files, matches, base);
+        const key = options.storageKey === false ? "" : (options.storageKey ?? LANG_KEY);
+        const children = preloadScript(files, matches, base, key);
         return [{ tag: "script", children, injectTo: "head-prepend" }];
       },
     },

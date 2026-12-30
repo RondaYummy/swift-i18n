@@ -9,8 +9,14 @@ import {
   type CurrencyOptions,
   type DateInput,
 } from "./formats.js";
-import { detectLanguage, resolveInitialLang, saveLang, setPageLang } from "./language.js";
-import { toIntlLocale } from "./locale.js";
+import {
+  createStorage,
+  detectLanguage,
+  resolveInitialLang,
+  saveLang,
+  setPageLang,
+} from "./language.js";
+import { getDirection, toIntlLocale } from "./locale.js";
 import { parseRich, protectValues, type RichNode } from "./rich.js";
 import type {
   BundlesMap,
@@ -20,6 +26,7 @@ import type {
   I18nState,
   LocaleBundle,
   MessageCompiler,
+  MessageFunction,
   MissingMessage,
   Options,
   OrdinalArgs,
@@ -81,14 +88,13 @@ function hasOwn(value: any, key: string): boolean {
   );
 }
 
+/** A key with dots may be a path through objects or a name of its own: `"a.b": "text"`. */
 function getPath(bundle: any, key: string): unknown {
-  if (!key.includes(".")) return hasOwn(bundle, key) ? bundle[key] : undefined;
-  let current = bundle;
-  for (const part of key.split(".")) {
-    if (!hasOwn(current, part)) return undefined;
-    current = current[part];
-  }
-  return current;
+  if (hasOwn(bundle, key)) return bundle[key];
+  const dot = key.indexOf(".");
+  if (dot < 0) return undefined;
+  const head = key.slice(0, dot);
+  return hasOwn(bundle, head) ? getPath(bundle[head], key.slice(dot + 1)) : undefined;
 }
 
 export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
@@ -111,6 +117,14 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   private messageCompiler_?: MessageCompiler;
   private onMissing_?: Options["onMissing"];
   private reported_ = new Set<string>();
+  /** Warnings that were already printed, because components render many times. */
+  private warned_ = new Set<string>();
+  /** Results of `messageCompiler`, which may be slow to create. */
+  private compiled_ = new Map<string, MessageFunction>();
+  private storage_: ReturnType<typeof createStorage>;
+  private htmlLang_?: boolean;
+  private htmlDir_?: boolean;
+  private isolate_?: boolean;
   private formats_: Formats;
   private errors_: NonNullable<Options["errors"]>;
   private defaultTimeZone_?: string;
@@ -150,6 +164,10 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     this.defaultTimeZone_ = initialState?.timeZone ?? options.timeZone;
     this.defaultCurrency_ = initialState?.currency ?? options.currency;
     this.firstDay = options.firstDayOfWeek;
+    this.storage_ = createStorage(options.storage);
+    this.htmlLang_ = options.htmlLang;
+    this.htmlDir_ = options.htmlDir;
+    this.isolate_ = options.isolate;
     this.namespaces_ = new Set([
       ...(options.namespaces ?? []),
       ...(initialState?.namespaces ?? []),
@@ -160,8 +178,13 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     this.currentLang_ =
       chosen ??
       (this.supportedLangs_.length
-        ? detectLanguage(this.supportedLangs_, options.defaultLang, options.languageAliases)
-        : resolveInitialLang(options.defaultLang));
+        ? detectLanguage(
+            this.supportedLangs_,
+            options.defaultLang,
+            options.languageAliases,
+            this.storage_
+          )
+        : resolveInitialLang(options.defaultLang, this.storage_));
     options.onCreate?.(this);
   }
 
@@ -172,6 +195,11 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   /** The locale of the current language for `Intl`, see the `intlLocales` option. */
   get intlLocale() {
     return this.toIntl_(this.currentLang_);
+  }
+
+  /** The direction of the current language, for the `dir` attribute. */
+  get dir() {
+    return getDirection(this.intlLocale);
   }
 
   get fallbackLang() {
@@ -299,7 +327,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
   private store_(lang: string, bundle: LocaleBundle) {
     this.bundles_[lang] = bundle;
-    this.found_.clear();
+    this.forget_();
   }
 
   private request_(lang: string, refresh: boolean, save: boolean): Promise<void> {
@@ -324,8 +352,9 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     this.pending_ = undefined;
     this.rescue_ = undefined;
     this.currentLang_ = lang;
-    this.found_.clear();
-    setPageLang(lang);
+    // Links of a message lead to messages of the current language
+    this.forget_();
+    setPageLang(lang, this.htmlLang_, this.htmlDir_);
     this.unsaved_ = true;
     if (save) this.save_();
     this.emit("languageChanged", lang);
@@ -333,7 +362,12 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
   private save_() {
     this.unsaved_ = false;
-    saveLang(this.currentLang_);
+    saveLang(this.currentLang_, this.storage_);
+  }
+
+  private forget_() {
+    this.found_.clear();
+    this.compiled_.clear();
   }
 
   private toIntl_(lang: string) {
@@ -549,7 +583,10 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   }
 
   private warn_(msg: string) {
-    if (WARNINGS && this.warnOnMissing_) console.warn("[swift-i18n] " + msg);
+    if (!WARNINGS || !this.warnOnMissing_ || this.warned_.has(msg)) return;
+    if (this.warned_.size >= 1000) this.warned_.clear();
+    this.warned_.add(msg);
+    console.warn("[swift-i18n] " + msg);
   }
 
   private isUsable_(value: unknown): value is string {
@@ -589,12 +626,12 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
         const message = getPath(bundle, candidate);
         if (!this.isUsable_(message)) continue;
         const found = { message, lang, key: candidate };
-        if (lang === current) return this.remember_(id, found);
-        // Not remembered, because the warnings must be repeated
-        if (WARNINGS)
-          this.warn_(`Fall back to translate the keypath '${candidate}' with '${lang}' locale.`);
-        this.reportMissing_(key, lang);
-        return found;
+        if (lang !== current) {
+          if (WARNINGS)
+            this.warn_(`Fall back to translate the keypath '${candidate}' with '${lang}' locale.`);
+          this.reportMissing_(key, lang);
+        }
+        return this.remember_(id, found);
       }
       if (count === undefined) this.warnAboutMissing_(key, lang, bundle);
     }
@@ -623,8 +660,11 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     // Each language has its own plural forms, so the form is selected per language
     const form = this.selectPluralForm_(lang, count, ordinal); // 'one', 'other', 'few', ...
     return names.flatMap((name) =>
-      // "place" is not a position, so ordinals do not fall back to the plain key
-      ordinal ? [`${name}_ordinal_${form}`] : [`${name}_${form}`, name]
+      // "place" is not a position, so ordinals do not fall back to the plain key.
+      // "_zero" is for no items also in languages without such a plural form.
+      ordinal
+        ? [`${name}_ordinal_${form}`]
+        : [...(count === 0 ? [`${name}_zero`] : []), `${name}_${form}`, name]
     );
   }
 
@@ -709,17 +749,26 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     };
 
     // --- ICU integration hook ---
-    if (vars && this.messageCompiler_) {
+    if (this.messageCompiler_) {
       try {
         const locale = this.toIntl_(lang);
-        const template = join((name) => `{${name}}`);
-        const fn = this.messageCompiler_(template, { locale, key });
-        return fn({ values: vars, locale, key });
+        const id = `${lang}/${key}`;
+        let fn = this.compiled_.get(id);
+        if (!fn) {
+          const template = join((name) => `{${name}}`);
+          this.compiled_.set(id, (fn = this.messageCompiler_(template, { locale, key })));
+        }
+        return fn({ values: vars ?? {}, locale, key });
       } catch (err) {
         if (WARNINGS) this.warn_(`Formatter error for key "${key}": ${(err as Error).message}`);
       }
     }
 
-    return join((name) => (hasOwn(vars, name) ? String(vars![name]) : `{${name}}`));
+    return join((name) => {
+      if (!hasOwn(vars, name)) return `{${name}}`;
+      const value = vars![name];
+      // FSI and PDI keep the direction of a value inside it
+      return this.isolate_ && typeof value === "string" ? `\u2068${value}\u2069` : String(value);
+    });
   }
 }
