@@ -200,6 +200,21 @@ describe("development server", { timeout: 15_000 }, () => {
     expect(logs).toEqual([]);
   });
 
+  it("reloads the page for a new language before the list of languages was requested", async () => {
+    server = await createServer({
+      ...getConfig({ types: false }),
+      server: { middlewareMode: true, ws: false },
+    });
+    send.mockReset();
+    vi.spyOn(server.ws, "send").mockImplementation(send);
+    await vi.waitFor(
+      () => expect(server!.watcher.getWatched()[join(root, "locales")]).toContain("uk.json"),
+      5000
+    );
+    write("locales/de.json", { hi: "Hallo" });
+    await vi.waitFor(() => expect(messagesOf("full-reload")).toHaveLength(1), 5000);
+  });
+
   it("supports languages that consist only of namespaces", async () => {
     mkdirSync(join(root, "locales/de"));
     write("locales/de/shop.json", { title: "Laden" });

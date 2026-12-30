@@ -1,11 +1,16 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as compiler from "vue/compiler-sfc";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compareUsage, findKeys, scanFiles, type CodeUsage } from "./usage.js";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, existsSync: vi.fn(fs.existsSync) };
+});
 
 function find(file: string, source: string) {
   const usage: CodeUsage = { keys: [], dynamic: [], strings: new Set() };
@@ -247,6 +252,13 @@ describe("scanFiles", () => {
     expect(strings).toContain("menu.home");
     expect(strings).toContain("menu.about");
     expect(dynamic).toEqual([]);
+  });
+
+  it("works without a cache when no folder has node_modules", () => {
+    // The drive root has no `node_modules` above it, unlike a temporary folder may have
+    vi.mocked(existsSync).mockReturnValue(false);
+    expect(summary(scanFiles([join(dir, "nested", "b.ts")], true))).toEqual(["1 message b"]);
+    vi.mocked(existsSync).mockReset();
   });
 
   it("accepts single files", () => {

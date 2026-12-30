@@ -120,6 +120,21 @@ describe("concurrent language changes", () => {
   });
 });
 
+describe("a language change from inside the loader", () => {
+  it("wins over the request that is being loaded", async () => {
+    const i18n: SwiftI18n = create({
+      loader: async (lang) => {
+        if (lang === "uk") void i18n.changeLanguage("en");
+        return messages[lang];
+      },
+    });
+    await i18n.init("de");
+    await i18n.load("en");
+    await i18n.changeLanguage("uk");
+    expect(i18n.lang).toBe("en");
+  });
+});
+
 describe("failed requests that are not needed anymore", () => {
   it("do not affect the language that was requested later", async () => {
     const { loader, requests } = manualLoader();
