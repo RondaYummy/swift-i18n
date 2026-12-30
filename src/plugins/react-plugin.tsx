@@ -100,6 +100,9 @@ export interface TransProps {
   components?: Record<string, ReactElement | ((children: ReactNode) => ReactNode)>;
 }
 
+/** Elements that cannot have children. */
+const VOID_ELEMENT = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+
 /** Renders a message with tags: `Read <link>the terms</link>`. */
 export function Trans({ keypath, vars, count, ordinal, context, components = {} }: TransProps) {
   const { i18n } = useI18n();
@@ -115,9 +118,17 @@ export function Trans({ keypath, vars, count, ordinal, context, components = {} 
         return <Fragment key={index}>{component(children)}</Fragment>;
       }
       if (!component) return <Fragment key={index}>{children}</Fragment>;
-      return children === undefined
-        ? cloneElement(component, { key: index })
-        : cloneElement(component, { key: index }, children);
+      if (children === undefined) return cloneElement(component, { key: index });
+      if (typeof component.type === "string" && VOID_ELEMENT.test(component.type)) {
+        // React throws for children of `<br>` or `<img>`: the text follows the element
+        return (
+          <Fragment key={index}>
+            {cloneElement(component)}
+            {children}
+          </Fragment>
+        );
+      }
+      return cloneElement(component, { key: index }, children);
     });
 
   return <>{render(i18n.rich(keypath, vars, count, { ordinal, context }))}</>;

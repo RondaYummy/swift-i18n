@@ -2,6 +2,15 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.5.1 (2026-12-30)
+
+### Fixed
+
+- A fallback language that cannot be loaded made `init()`, `changeLanguage()` and `loadNamespace()` fail. The chosen language works now, the failure is reported in the console, and the fallback is requested again next time
+- `setMessages()` called while a language or a namespace was loading was overwritten by the loaded messages
+- Vite plugin: a `__proto__` or `constructor` key in a locale file could change the prototypes of the build process
+- React `<Trans>` threw if a translation put text inside a tag that is a void element, such as `<br>`. The text is shown after the element now
+
 ## 2.5.0 (2026-12-30)
 
 ### Changed behaviour

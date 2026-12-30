@@ -122,6 +122,8 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   /** Results of `messageCompiler`, which may be slow to create. */
   private compiled_ = new Map<string, MessageFunction>();
   private storage_: ReturnType<typeof createStorage>;
+  /** How many times `setMessages()` was called for a language. */
+  private edits_ = new Map<string, number>();
   private htmlLang_?: boolean;
   private htmlDir_?: boolean;
   private isolate_?: boolean;
@@ -314,6 +316,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
   /** Replaces the messages of a language, or of one namespace, without loading them. */
   setMessages(lang: string, messages: LocaleBundle, namespace?: string) {
+    this.edits_.set(lang, (this.edits_.get(lang) ?? 0) + 1);
     const bundle = this.bundles_[lang] ?? {};
     const kept = [...this.namespaces_, FALLBACK].filter((name) => hasOwn(bundle, name));
     this.store_(
@@ -374,9 +377,16 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     return toIntlLocale(this.intlLocales_[lang] ?? lang);
   }
 
+  /** Fails only without the language itself: a fallback is tried again next time. */
   private async fetchChain_(lang: string, refresh = false) {
     await Promise.all(
-      this.chain_(lang).map((item) => this.fetchLanguage_(item, refresh && item === lang))
+      this.chain_(lang).map((item) => {
+        const loading = this.fetchLanguage_(item, refresh && item === lang);
+        if (item === lang) return loading;
+        return loading.catch((err) => {
+          if (WARNINGS) this.warn_(`Fallback "${item}" is not loaded: ${err}`);
+        });
+      })
     );
   }
 
@@ -389,7 +399,8 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
     return !!bundle && !this.missingNamespaces_(bundle).length;
   }
 
-  private async fetchLanguage_(lang: string, refresh: boolean) {
+  private async fetchLanguage_(lang: string, refresh: boolean): Promise<void> {
+    const edits = this.edits_.get(lang);
     let bundle = refresh ? undefined : this.bundles_[lang];
     if (!bundle) {
       bundle = { ...(await this.fetchOnce_(lang, refresh, () => this.runLoader_(lang))) };
@@ -414,6 +425,8 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
         }
       }
     }
+    // `setMessages()` was called meanwhile: its messages are newer, only add namespaces
+    if (this.edits_.get(lang) !== edits) return this.fetchLanguage_(lang, false);
     this.store_(lang, bundle);
   }
 

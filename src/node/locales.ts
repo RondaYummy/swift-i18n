@@ -164,6 +164,15 @@ export function compareLocales(lang: string, messages: Messages, base: Messages)
   return problems;
 }
 
+/** A key may be `__proto__` or `constructor`: it must not lead to a prototype. */
+const define = (target: Messages, key: string, value: unknown) =>
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+
 /**
  * Messages of the base language that a language lacks. A plural message is taken as a
  * whole if any form is missing, because the forms of two languages cannot be mixed.
@@ -189,8 +198,11 @@ export function findMissingMessages(lang: string, messages: Messages, base: Mess
     const path = key.split(".");
     const last = path.pop()!;
     let target = result;
-    for (const part of path) target = (target[part] ??= {}) as Messages;
-    target[last] = message;
+    for (const part of path) {
+      if (!Object.hasOwn(target, part)) define(target, part, {});
+      target = target[part] as Messages;
+    }
+    define(target, last, message);
   }
   return result;
 }

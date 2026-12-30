@@ -45,7 +45,7 @@ fallbackLang: {
 }
 ```
 
-The fallback languages are loaded together with the current one.
+The fallback languages are loaded together with the current one. If one of them cannot be loaded, the current language works without it, the failure is reported in the console, and the file is requested again at the next language change.
 
 ## Empty translations
 

@@ -56,6 +56,7 @@ it("starts with the default language without a warning", async () => {
       if (lang !== "en") throw new Error("no file");
       return { hi: "Hi" };
     },
+    fallbackLang: "uk",
   });
   await i18n.init();
   expect(i18n.lang).toBe("en");

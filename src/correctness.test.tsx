@@ -8,6 +8,8 @@ import { getDirection, matchLanguage } from "./locale.js";
 import { createReactI18n } from "./plugins/react-plugin.js";
 import { createVueI18n, useI18n } from "./plugins/vue-plugin.js";
 import { detectRequestLanguage } from "./server.js";
+import { findMissingMessages, parseMessages } from "./node/locales.js";
+import { Trans } from "./plugins/react-plugin.js";
 import type { Options } from "./types/index.js";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -260,5 +262,145 @@ describe("messageCompiler", () => {
     expect(compiler).toHaveBeenCalledTimes(1);
     i18n.setMessages("en", { hi: "New" });
     expect(i18n.t("hi")).toBe("[New]");
+  });
+});
+
+describe("a fallback language that cannot be loaded", () => {
+  const failing = (broken: string[]) => async (lang: string) => {
+    if (broken.includes(lang)) throw new Error(`no ${lang}.json`);
+    return messages[lang];
+  };
+
+  it("does not stop the chosen language", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const i18n = await create({ lang: "uk", fallbackLang: "xx", loader: failing(["xx"]) });
+    expect([i18n.lang, i18n.t("hi", { name: "A" })]).toEqual(["uk", "Привіт A"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("no xx.json"));
+    await i18n.changeLanguage("en");
+    expect(i18n.lang).toBe("en");
+  });
+
+  it("is requested again later", async () => {
+    const broken = ["en"];
+    const i18n = await create({ lang: "uk", fallbackLang: "en", loader: failing(broken) });
+    expect(i18n.t("items_zero")).toBe("items_zero");
+    broken.pop();
+    await i18n.load("uk");
+    expect(i18n.t("items_zero")).toBe("no items");
+  });
+
+  it("does not hide that the chosen language cannot be loaded", async () => {
+    const options = { lang: "uk", fallbackLang: "en", loader: failing(["uk"]) };
+    await expect(create(options)).rejects.toThrow("no uk.json");
+  });
+});
+
+describe("messages set while others are loading", () => {
+  function deferred() {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => (release = resolve));
+    return { promise, release };
+  }
+
+  it("are kept when a namespace arrives", async () => {
+    const slow = deferred();
+    const i18n = await create({
+      loader: async () => ({ a: "old" }),
+      namespaceLoader: async () => {
+        await slow.promise;
+        return { b: "ns" };
+      },
+    });
+    const loading = i18n.loadNamespace("shop");
+    i18n.setMessages("en", { a: "new" });
+    slow.release();
+    await loading;
+    expect([i18n.t("a"), i18n.t("shop.b")]).toEqual(["new", "ns"]);
+  });
+
+  it("include a namespace that is loading", async () => {
+    const slow = deferred();
+    const i18n = await create({
+      namespaceLoader: async () => {
+        await slow.promise;
+        return { b: "loaded", "@fallback": { lang: "en", messages: { c: "base" } } };
+      },
+    });
+    const loading = i18n.loadNamespace("shop", "blog");
+    i18n.setMessages("en", { b: "set" }, "shop");
+    slow.release();
+    await loading;
+    expect([i18n.t("shop.b"), i18n.t("blog.b"), i18n.t("blog.c")]).toEqual([
+      "set",
+      "loaded",
+      "base",
+    ]);
+  });
+
+  it("win over the messages that the loader returns later", async () => {
+    const slow = deferred();
+    const i18n = new SwiftI18n({
+      defaultLang: "en",
+      lang: "en",
+      loader: async () => {
+        await slow.promise;
+        return { a: "old" };
+      },
+    });
+    const loading = i18n.init();
+    i18n.setMessages("en", { a: "new" });
+    slow.release();
+    await loading;
+    expect(i18n.t("a")).toBe("new");
+    // A later load is newer again
+    await i18n.load("en");
+    expect(i18n.t("a")).toBe("old");
+  });
+});
+
+describe("keys of objects in a locale file", () => {
+  it.each(["__proto__", "constructor.prototype", "constructor"])(
+    "%s does not reach prototypes",
+    (path) => {
+      const json = path.split(".").reduceRight((value, key) => `{"${key}":${value}}`, `"yes"`);
+      const base = parseMessages(`{"nested":${json === `"yes"` ? "{}" : json}}`, "en.json");
+      const top = parseMessages(json.replace(`"yes"`, `{"polluted":"yes"}`), "en.json");
+      for (const tree of [base, top]) {
+        const missing = findMissingMessages("uk", {}, tree);
+        expect(({} as any).polluted).toBeUndefined();
+        expect((Object as any).polluted).toBeUndefined();
+        expect((Object.prototype as any).yes).toBeUndefined();
+        // The messages are kept as they are
+        expect(JSON.stringify(missing)).toBe(JSON.stringify(tree));
+      }
+    }
+  );
+});
+
+describe("<Trans> with a void element", () => {
+  it("shows the text that a translation put inside it", async () => {
+    const i18n = await create({ loader: async () => ({ a: "one<br>two</br>three<br/>" }) });
+    const Provider = createReactI18n(i18n);
+    const element = document.createElement("div");
+    const root = createRoot(element);
+    const components = { br: React.createElement("br") };
+    await act(async () =>
+      root.render(
+        React.createElement(
+          Provider,
+          null,
+          React.createElement(Trans, { keypath: "a", components })
+        )
+      )
+    );
+    expect(element.innerHTML).toBe("one<br>twothree<br>");
+    await act(async () => root.unmount());
+  });
+});
+
+describe("missing messages of one object", () => {
+  it("are kept together", () => {
+    const base = { page: { title: "Title", text: "Text" } };
+    expect(findMissingMessages("uk", {}, base)).toEqual(base);
   });
 });
