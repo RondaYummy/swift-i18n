@@ -2,6 +2,14 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.4.1 (2026-12-30)
+
+### Fixed
+
+- A very long `Accept-Language` header could keep the server busy for a second: `detectRequestLanguage()` reads only its first 1024 characters now
+- A detected language without messages made `init()` fail, so the application did not start. It switches to `defaultLang` now and does not overwrite the saved language
+- CLI and Vite plugin: texts inside `plural`, `select` and `selectordinal` of ICU messages were reported as unknown and missing variables
+
 ## 2.4.0 (2026-12-27)
 
 ### Added

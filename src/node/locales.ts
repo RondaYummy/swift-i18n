@@ -60,8 +60,44 @@ export const pluralName = (key: string) => PLURAL_KEY.exec(key)?.[1];
 /** `added@female` -> `added`, `place@female_ordinal` -> `place_ordinal`. */
 export const withoutContext = (key: string) => key.replace(/@[^.@]*?(_ordinal)?$/, "$1");
 
-const variables = (message: unknown) =>
-  new Set([...String(message).matchAll(/\{([^{},]+)[,}]/g)].map((match) => match[1].trim()));
+/** A choice of ICU holds messages, whose text must not be taken for variables. */
+const ICU_CHOICE = /\{[^{},]+,\s*(?:plural|select|selectordinal)\s*,/;
+/** In ICU an apostrophe before a brace or "#" starts literal text, and "''" is an apostrophe. */
+const ICU_LITERAL = /''|'[{}#|](?:''|[^'])*'?/g;
+/** What follows "{" of an argument: `name}` or `name, type}` or `name, type,`. */
+const ICU_ARGUMENT = /\s*([^{},]+?)\s*(?:\}|,\s*([^{},]*?)\s*([,}]))/y;
+
+function icuVariables(message: string): Set<string> {
+  const names = new Set<string>();
+  const text = message.replace(ICU_LITERAL, "");
+  // What every open brace holds: a message, the branches of a choice or a format style
+  const open: ("message" | "branches" | "style")[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const inside = open[open.length - 1];
+    if (text[i] === "}") open.pop();
+    if (text[i] !== "{") continue;
+    if (inside === "branches") open.push("message");
+    else if (inside === "style") open.push("style");
+    else {
+      ICU_ARGUMENT.lastIndex = i + 1;
+      const found = ICU_ARGUMENT.exec(text);
+      if (!found) continue;
+      const [, name, type, end] = found;
+      names.add(name);
+      if (end === ",") {
+        open.push(/^(plural|select|selectordinal)$/.test(type) ? "branches" : "style");
+      }
+      i = ICU_ARGUMENT.lastIndex - 1;
+    }
+  }
+  return names;
+}
+
+function variables(message: unknown): Set<string> {
+  const text = String(message);
+  if (ICU_CHOICE.test(text)) return icuVariables(text);
+  return new Set([...text.matchAll(/\{([^{},]+)[,}]/g)].map((match) => match[1].trim()));
+}
 
 /** Finds problems of `messages` compared with `base`. */
 export function compareLocales(lang: string, messages: Messages, base: Messages): string[] {

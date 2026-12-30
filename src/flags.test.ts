@@ -46,3 +46,18 @@ it("works without the parts that are turned off, and fails when they are used", 
   expect(() => i18n.rich("hi")).toThrow('"trans" is turned off');
   expect(() => i18n.tError(new Error())).toThrow('"tError" is turned off');
 });
+
+it("starts with the default language without a warning", async () => {
+  const warn = vi.spyOn(console, "warn");
+  vi.spyOn(navigator, "language", "get").mockReturnValue("fr-FR");
+  const i18n = new SwiftI18n({
+    defaultLang: "en",
+    loader: async (lang) => {
+      if (lang !== "en") throw new Error("no file");
+      return { hi: "Hi" };
+    },
+  });
+  await i18n.init();
+  expect(i18n.lang).toBe("en");
+  expect(warn).not.toHaveBeenCalled();
+});

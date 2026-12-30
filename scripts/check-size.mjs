@@ -6,11 +6,11 @@ const limits = {
   "swift-i18n (core)": ["export { SwiftI18n } from './dist/index.js'", 5.5],
   "swift-i18n/vue-plugin": [
     "export { createSwiftI18n, useI18n } from './dist/plugins/vue-plugin.js'",
-    5.9,
+    6.0,
   ],
   "swift-i18n/react-plugin": [
     "export { createSwiftI18n, useI18n } from './dist/plugins/react-plugin.js'",
-    5.8,
+    5.9,
   ],
   "swift-i18n/vue-plugin with everything": ["export * from './dist/plugins/vue-plugin.js'", 7.1],
 };

@@ -198,3 +198,25 @@ describe("languageAliases", () => {
     expect(create().lang).toBe("en");
   });
 });
+
+describe("a hostile Accept-Language header", () => {
+  const detect = (acceptLanguage: string) =>
+    detectRequestLanguage({ supportedLangs: ["en", "uk"], defaultLang: "en", acceptLanguage });
+
+  it("does not block the server", () => {
+    const header = "a-".repeat(8000) + "a";
+    const start = performance.now();
+    expect(detect(header)).toBe("en");
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+
+  it("is read only up to 1024 characters", () => {
+    expect(detect("xx,".repeat(400) + "uk")).toBe("en");
+    expect(detect("uk," + "xx,".repeat(400))).toBe("uk");
+  });
+
+  it("ignores a language that the limit cuts in half", () => {
+    // "uk-Latn" must not be read as "uk"
+    expect(detect("x".repeat(1021) + ",uk-Latn")).toBe("en");
+  });
+});

@@ -206,3 +206,51 @@ describe("run", () => {
     expect(run(["--help"])).toBe(0);
   });
 });
+
+describe("ICU messages", () => {
+  const en = {
+    files: "{n, plural, one {# file} other {# files of {owner}}}",
+    sel: "{g, select, male {He} female {She} other {They}}",
+    place: "{n, selectordinal, one {#st} other {#th}}",
+    nested: "{g, select, other {{n, plural, =0 {None} other {Many}}}}",
+    date: "On {day, date, ::yMMMd}",
+    quoted: "{n, plural, other {'{literal}' and it''s {n}}}",
+  };
+
+  it("takes texts of branches for text, not for variables", () => {
+    const uk = {
+      files: "{n, plural, one {# файл} few {# файли} other {# файлів {owner}}}",
+      sel: "{g, select, male {Він} female {Вона} other {Вони}}",
+      place: "{n, selectordinal, other {#-й}}",
+      nested: "{g, select, other {{n, plural, =0 {Нічого} other {Багато}}}}",
+      date: "{day, date, ::yMMMd}",
+      quoted: "{n, plural, other {'{буквально}' {n}}}",
+    };
+    expect(compareLocales("uk", uk, en)).toEqual([]);
+  });
+
+  it("still finds wrong variables, also inside branches", () => {
+    const uk = { ...en, files: "{n, plural, one {# файл} other {{ownr}}}" };
+    expect(compareLocales("uk", uk, en)).toEqual([
+      "unknown variable {ownr}: files",
+      "missing variable {owner}: files",
+    ]);
+  });
+
+  it("reads any braces of a broken or unusual message without failing", () => {
+    const messages = {
+      // A brace that starts no argument, and a format with braces in its style
+      empty: "{n, plural, other {{}}}",
+      style: "{n, plural, other {{d, date, {x}}}}",
+    };
+    expect(compareLocales("en", messages, messages)).toEqual([]);
+  });
+
+  it("keeps apostrophes of plain messages", () => {
+    const messages = { hi: "l'{name}" };
+    expect(compareLocales("fr", messages, messages)).toEqual([]);
+    expect(compareLocales("fr", { hi: "l'ami" }, messages)).toEqual([
+      "missing variable {name}: hi",
+    ]);
+  });
+});

@@ -207,3 +207,56 @@ describe("keys that lead nowhere", () => {
     expect(i18n.t(key)).toBe(key);
   });
 });
+
+describe("a detected language without messages", () => {
+  /** Like `import()` of a file that does not exist. */
+  const loader = vi.fn(async (lang: string) => {
+    if (!messages[lang]) throw new Error(`Cannot find ${lang}.json`);
+    return messages[lang];
+  });
+  const browser = (lang: string) => vi.spyOn(navigator, "language", "get").mockReturnValue(lang);
+
+  it("is replaced by the default language", async () => {
+    browser("fr-FR");
+    const i18n = create({ loader, fallbackLang: "en" });
+    await i18n.init();
+    expect(i18n.lang).toBe("en");
+    expect(i18n.t("hi")).toBe("Hello");
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("does not overwrite the saved language", async () => {
+    localStorage.setItem("swift_i18n_lang", "fr");
+    const i18n = create({ loader });
+    await i18n.init();
+    expect(i18n.lang).toBe("en");
+    expect(localStorage.getItem("swift_i18n_lang")).toBe("fr");
+  });
+
+  it("fails if the default language cannot be loaded either", async () => {
+    browser("fr-FR");
+    const i18n = create({ loader, defaultLang: "xx" });
+    await expect(i18n.init()).rejects.toThrow("xx.json");
+  });
+
+  it("fails if the default language itself cannot be loaded", async () => {
+    browser("xx");
+    const i18n = create({ loader, defaultLang: "xx" });
+    await expect(i18n.init()).rejects.toThrow("xx.json");
+  });
+
+  it("is not replaced if the application chose it", async () => {
+    await expect(create({ loader, lang: "fr" }).init()).rejects.toThrow("fr.json");
+    await expect(create({ loader }).init("fr")).rejects.toThrow("fr.json");
+  });
+
+  it("does not override a language requested during init()", async () => {
+    browser("fr-FR");
+    const i18n = create({ loader });
+    const failed = i18n.init();
+    const chosen = i18n.changeLanguage("uk");
+    await expect(failed).rejects.toThrow("fr.json");
+    await chosen;
+    expect(i18n.lang).toBe("uk");
+  });
+});

@@ -97,6 +97,8 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
   private bundles_: BundlesMap = {};
   private currentLang_: string;
   private fallback_?: FallbackLang;
+  /** `defaultLang`, until a detected language turns out to have messages. */
+  private rescue_?: string;
   private supportedLangs_: string[];
   private intlLocales_: Record<string, string>;
   /** Whether languages that nobody chose are remembered too. */
@@ -153,9 +155,10 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
       ...(initialState?.namespaces ?? []),
     ]);
     this.bundles_ = { ...initialState?.messages };
+    const chosen = initialState?.lang ?? options.lang;
+    if (!chosen) this.rescue_ = options.defaultLang;
     this.currentLang_ =
-      initialState?.lang ??
-      options.lang ??
+      chosen ??
       (this.supportedLangs_.length
         ? detectLanguage(this.supportedLangs_, options.defaultLang, options.languageAliases)
         : resolveInitialLang(options.defaultLang));
@@ -209,10 +212,22 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
   // --- Loading ---
 
+  /**
+   * Loads the messages of the current language. If it was detected and they cannot be
+   * loaded, switches to `defaultLang`, so that the application still starts.
+   */
   async init(lang?: string) {
     if (lang) this.currentLang_ = lang;
     this.found_.clear();
-    await this.request_(this.currentLang_, false, this.saveAlways_);
+    try {
+      await this.request_(this.currentLang_, false, this.saveAlways_);
+    } catch (err) {
+      // Not if the application chose the language, or another one was requested meanwhile
+      if (lang || !this.rescue_ || this.pending_) throw err;
+      if (WARNINGS) this.warn_(`Using "${this.rescue_}": ${err}`);
+      // Not saved: the failure may be temporary
+      await this.request_(this.rescue_, false, false);
+    }
   }
 
   /** Loads the messages (again, if they are already loaded) and switches to the language. */
@@ -307,6 +322,7 @@ export class SwiftI18n extends EventEmitter<SwiftI18nEvents> {
 
   private activate_(lang: string, save: boolean) {
     this.pending_ = undefined;
+    this.rescue_ = undefined;
     this.currentLang_ = lang;
     this.found_.clear();
     setPageLang(lang);

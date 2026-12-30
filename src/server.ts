@@ -14,9 +14,15 @@ export interface RequestLanguageOptions {
   languageAliases?: Record<string, string>;
 }
 
+// Browsers send less than 200 characters. A longer header can only be made to keep the
+// server busy: matching a locale takes time that grows with the square of its length.
+const MAX_HEADER = 1024;
+
 function parseAcceptLanguage(header: string): string[] {
-  return header
-    .split(",")
+  const items = header.slice(0, MAX_HEADER).split(",");
+  // The limit may have cut the last one in half: "uk-Latn" must not be read as "uk"
+  if (header.length > MAX_HEADER) items.pop();
+  return items
     .map((item) => {
       const [lang, ...params] = item.trim().split(";");
       const quality = params.map((param) => /^\s*q=([\d.]+)\s*$/i.exec(param)?.[1]).find(Boolean);
